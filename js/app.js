@@ -1,5 +1,5 @@
 // 中英晨興聖言 TODAY 前端：hash 路由
-//   #/ 首頁、#/today 今日、#/day/N 本週第 N 天、#/outline 本週完整綱要、#/settings 設定
+//   #/ 首頁、#/today 今日、#/day/N 本週第 N 天、#/outline 本週完整綱要、#/settings 設定、#/notes 筆記本（畫重點，js/notes.js）
 // 所有來源文字一律用 textContent／createTextNode 放進 DOM，不用 innerHTML。
 // 繁簡：代理輸出一律繁體；選「簡中」時，介面與內容的每段文字都經 t2s 轉簡（el() 統一處理）。
 import { makeConv } from './zhconv.js';
@@ -9,6 +9,7 @@ import { rcvLink } from './rcv.js';
 import { applyWordBreaks, LEXICON } from './wrap.js';
 import { isIOS, isStandalone, installKind, installCopy } from './install.js';
 import { icon } from './icons.js';
+import { initNotes, attachNotes, notebook } from './notes.js';
 
 const $app = document.getElementById('app');
 const $back = document.getElementById('back');
@@ -41,10 +42,10 @@ async function ensureScript() {
 export const Z = (s) => (settings.script === 'cn' && t2s ? t2s(s) : String(s ?? ''));
 /** 按鈕、標題只在詞與詞之間換行（js/wrap.js）；簡中模式詞庫也轉簡體 */
 let lexCn = null;
+const lexNow = () => { const cn = settings.script === 'cn' && t2s; if (cn && !lexCn) lexCn = [...LEXICON, ...LEXICON.map(t2s)]; return cn ? lexCn : LEXICON; };
+const localeNow = () => (settings.script === 'cn' && t2s ? 'zh-Hans' : 'zh-Hant');
 export function wb(root) {
-  const cn = settings.script === 'cn' && t2s;
-  if (cn && !lexCn) lexCn = [...LEXICON, ...LEXICON.map(t2s)];
-  applyWordBreaks(root, cn ? lexCn : LEXICON, cn ? 'zh-Hans' : 'zh-Hant');
+  applyWordBreaks(root, lexNow(), localeNow());
 }
 
 export function el(tag, attrs = {}, ...kids) {
@@ -133,9 +134,12 @@ const byLang = (zh, en) => settings.lang === 'zh' ? zh : settings.lang === 'en' 
 const md = (date) => { const [, m, d] = date.split('-'); return `${+m}/${+d}`; };
 const weekZh = (n) => '〇一二三四五六七八九十'[n] ?? n;
 
+// 這一頁是閱讀頁嗎（畫重點用的頁面資訊；js/notes.js）：各頁畫內容前設定，route() 開頭清空
+let pageCtx = null;
 function show(...nodes) {
   $app.replaceChildren(...nodes.flat(Infinity).filter(n => n != null && n !== '' && n !== false));
   wb($app);
+  attachNotes(pageCtx);
   if (!quiet) window.scrollTo(0, 0);
   if (!$app.querySelector('.loading') && !performance.getEntriesByName('mrt-content').length) performance.mark('mrt-content'); // 首次內容出現時間（test:live 量測用）
 }
@@ -150,6 +154,7 @@ function loading(msg) {
     [4, 3].map(n => el('div', { class: 'skel-card', 'aria-hidden': 'true' }, Array.from({ length: n }, line)))));
 }
 function fail(e) {
+  pageCtx = null;
   show(el('p', { class: 'error', role: 'alert', 'data-testid': 'error', text: `取不到資料：${e.message}` }),
     el('p', { class: 'center' }, el('button', { type: 'button', class: 'btn press', onclick: () => route() }, '重新載入')));
 }
@@ -216,6 +221,7 @@ async function home() {
   // 頁面最下面不放「來源」「對應訓練」兩行（t106u）；來源失敗時各卡片自己標「暫缺（原因）」，暫用快取在上方提示
   const notes = week.stale ? [el('p', { class: 'notice', text: `來源暫時取不到，顯示先前快取（${week.stale}）。` })] : [];
   // 今日大按鈕是主要動作（不是內容卡），不做收合；其餘首頁卡片都可收合、預設展開
+  pageCtx = readCtx(`home:${week.weekStart}`, week, `${wk}・${byLang('分段與禱研背講要點', 'Segments & PSRP points')}`, '#/');
   show(head, ...notes, btn, card, segCard(segments, week, today), psrpCard(psrp, week), installCard());
   idle(() => prefetch('today'));
 }
@@ -416,7 +422,13 @@ async function day(which) {
     el('a', { href: prev, class: 'press', 'aria-disabled': String(d.day <= 1) }, '‹ 前一天'),
     el('a', { href: '#/', class: 'press' }, WEEK_ZH),
     el('a', { href: next, class: 'press' }, d.day < 6 ? '後一天 ›' : '主日綱要 ›'));
+  pageCtx = readCtx(`day:${d.date}`, week, `第${weekZh(week.weekNo)}週・${d.weekday}　${md(d.date)}`, `#/day/${d.day}`);
   show(head, ...notes, langSeg(), blocks, nav);
+}
+/** 畫重點／截圖用的頁面資訊：key 決定標記存在哪一頁（同一天的「今日」與「第 N 天」共用） */
+function readCtx(key, week, title, href) {
+  return { key, title, sub: week.message?.title || week.sheetTitle || '', en: week.englishTitle ? `Week ${week.weekNo}: ${week.englishTitle}` : '',
+    src: week.training || '', href, from: week.weekStart, to: week.weekEnd };
 }
 
 /** 語言切換（中文／English／中英），存成設定後重畫 */
@@ -453,6 +465,7 @@ function outlineView(j, sundayToday) {
           : [missing('暫缺'), rcvAnchor(x.prayer?.verseRef)]))));
   }
   const nav = el('nav', { class: 'daynav', 'aria-label': '本週每一天' }, [1, 2, 3, 4, 5, 6].map(n => el('a', { href: `#/day/${n}`, class: 'press' }, '一二三四五六'[n - 1])));
+  pageCtx = readCtx(`outline:${week.weekStart}`, week, `第${weekZh(week.weekNo)}週・${sundayToday ? '主日' : ''}完整綱要`, '#/outline');
   show(head, ...notes, langSeg(), blocks, nav);
 }
 
@@ -474,6 +487,10 @@ function settingsView() {
       el('p', { class: 'set-hint', text: enOr('預設暖白（與原文對照聖經相同，不隨手機深色模式變黑）；也可改白天、護眼（淡綠）或黑夜。',
         'Warm by default (same as the Interlinear Bible; it does not turn dark with your phone). Or pick Day, Eye-care (soft green) or Night.') }),
       seg('theme', THEMES, enOr('版面配色', 'Colour theme'), 'theme-set'),
+      el('h2', { text: enOr('畫重點・筆記本', 'Highlights & notebook') }),
+      el('p', { class: 'set-hint', text: enOr('閱讀頁右下角的筆：畫重點（多種顏色、筆觸）、橡皮擦、截圖存相簿。畫過的重點與註記只存在這個裝置，可在筆記本匯出備份。',
+        'The pen at the bottom right of reading pages: highlight in colours and strokes, erase, and save clean images to Photos. Highlights stay on this device; export a backup from the notebook.') }),
+      el('a', { href: '#/notes', class: 'btn press', 'data-testid': 'settings-notes' }, enOr('打開筆記本', 'Open notebook')),
       el('h2', { text: '使用教學' }),
       el('button', { type: 'button', class: 'btn press', id: 'tour-replay', onclick: () => { location.hash = '#/'; setTimeout(() => replayTour(), 50); } }, '重新觀看使用教學'),
       el('h2', { id: 'install-set', raw: true, text: installText('menu').title }), installBody(),
@@ -483,6 +500,14 @@ function settingsView() {
 
 function applyTheme() { document.documentElement.dataset.theme = settings.theme; }
 
+// ---------- 筆記本（js/notes.js） ----------
+function notesView() {
+  chrome('notes');
+  document.title = Z('筆記本｜中英晨興聖言 TODAY');
+  const rerender = () => { quiet = true; show(notebook(rerender)); quiet = false; };
+  show(notebook(rerender));
+}
+
 // ---------- 路由 ----------
 let current = '';
 /** 同一頁只換顯示方式：用記住的資料重畫 */
@@ -490,6 +515,7 @@ function redraw() { reuse = true; return route(); }
 export async function route() {
   const h = location.hash || '#/';
   current = h;
+  pageCtx = null;
   if (!reuse) openState.clear();
   try {
     await ensureScript();
@@ -498,12 +524,14 @@ export async function route() {
     else if (m) await day(+m[1]);
     else if (h === '#/outline') await outline();
     else if (h === '#/settings') settingsView();
+    else if (h === '#/notes') notesView();
     else { await home(); if (current === h) maybeStartTour(); }
   } catch (e) { fail(e); if (h === '#/' || h === '') maybeStartTour(); }
   finally { reuse = false; }
 }
 applyTheme();
 initTour({ Z, el, wb });
+initNotes({ el, Z, wb, settings, $app, lex: lexNow, locale: localeNow });
 idle(() => pruneLocal());
 addEventListener('hashchange', route);
 route();

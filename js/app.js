@@ -523,6 +523,7 @@ export async function route() {
     if (h === '#/today') await day('today');
     else if (m) await day(+m[1]);
     else if (h === '#/outline') await outline();
+    if ((h === '#/today' || m || h === '#/outline') && current === h) maybeStartTour({ newsOnly: true }); // 舊使用者直接開今日也看得到新功能介紹
     else if (h === '#/settings') settingsView();
     else if (h === '#/notes') notesView();
     else { await home(); if (current === h) maybeStartTour(); }

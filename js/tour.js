@@ -1,8 +1,11 @@
 // 首次使用教學：半透明遮罩＋聚光圈住一個元件＋旁邊的說明泡泡（上一步／下一步／略過，「2 / 6」）。
 // 精神參考「原文對照聖經」js/tour.js：找不到目標的步驟自動跳過；Esc 略過；Tab 只在泡泡按鈕間移動。
 // 第一次進首頁時自動開始（localStorage mrt.tour）；設定 › 「重新觀看使用教學」可重播。
+// 新功能介紹（t119u）：新功能上線時，在 STEPS 加一步並標 since: N、把 TOUR_VERSION 調成 N。
+//   第一次用的人 → 完整教學（含新功能）；看過舊版教學的人 → 下次打開只看 since 比他看過的版本新的步驟，標「新功能」。
+//   首頁、今日、每日頁、本週綱要都會檢查（目標不在這一頁的步驟自動跳過，之後回首頁不會再出現）。
 const KEY = 'mrt.tour';
-const TOUR_VERSION = 2; // 2：t117u 加到主畫面步驟改寫（舊使用者再看一次）
+const TOUR_VERSION = 3; // 2：t117u 加到主畫面步驟改寫；3：t119u 畫重點・筆記・截圖
 const PAD = 6, GAP = 14, EDGE = 12, WAIT = 2500;
 const $ = (s) => document.querySelector(s);
 const visible = (el) => el && el.getClientRects().length > 0 && !el.closest('[hidden]');
@@ -22,24 +25,35 @@ const STEPS = [
     text: '切換顯示語言、繁體／簡體、版面配色（暖白、白天、護眼、黑夜），也可以重看這份教學。' },
   { id: 'bible', target: () => $('#tabbar [data-tab="bible"]'), title: '原文聖經',
     text: '另開新分頁到「原文對照聖經」，查經文的希臘文、希伯來文原文。' },
-  { id: 'install', target: () => $('#install-card'), title: '加到主畫面',
+  { id: 'hl', since: 3, target: () => $('#hl-fab'), title: '畫重點・筆記・截圖',
+    text: '閱讀頁右下角這支筆：點開工具列，左右劃過文字就畫重點（多種顏色、筆觸、透明度，自動對齊整個詞），還有橡皮擦、復原、一鍵截圖存到相簿。點畫過的重點可加註記；全部存在這支手機，「筆記本」可看全部、匯出備份。' },
+  { id: 'install', since: 2, target: () => $('#install-card'), title: '加到主畫面',
     text: '加到手機主畫面後就像 App 一樣，每天一點就開：這張卡有安裝按鈕或步驟，iPhone／iPad 用 Safari「分享 › 加入主畫面」；設定頁也有「加到主畫面」。首頁每張卡片都可以「收合／展開」，預設全部展開。' },
 ];
 
 let hooks = { Z: (s) => s, el: null, wb: () => {} };
 export function initTour(h) { hooks = { ...hooks, ...h }; }
-const seen = () => { try { return +localStorage.getItem(KEY) >= TOUR_VERSION; } catch { return true; } };
+// 看過的教學版本：null＝第一次用；讀不到 localStorage 就當看過（不打擾）
+const seenVersion = () => { try { const v = localStorage.getItem(KEY); return v == null ? null : (+v || 0); } catch { return TOUR_VERSION; } };
 const markSeen = () => { try { localStorage.setItem(KEY, String(TOUR_VERSION)); } catch {} };
 
 let active = null;
 export const tourActive = () => !!active;
-export function maybeStartTour() { if (!active && !seen()) start(); }
-export function replayTour() { if (!active) start(); }
+/** 首頁：第一次用 → 完整教學；看過舊版 → 只看新功能。newsOnly（其他閱讀頁）：只做新功能介紹 */
+export function maybeStartTour({ newsOnly = false } = {}) {
+  if (active) return;
+  const v = seenVersion();
+  if (v != null && v >= TOUR_VERSION) return;
+  const news = v ? STEPS.filter(s => (s.since || 0) > v) : [];
+  if (news.length) start(news, true);
+  else if (!newsOnly) start(STEPS, false);
+}
+export function replayTour() { if (!active) start(STEPS, false); }
 
-function start() {
-  markSeen();
+function start(steps, isNew) {
+  if (!isNew) markSeen(); // 新功能介紹：真的顯示出一步才算看過（目標都不在就下次再介紹）
   const { el, Z } = hooks;
-  const a = active = { i: -1, skipped: new Set(), focus: document.activeElement };
+  const a = active = { i: -1, skipped: new Set(), focus: document.activeElement, steps, isNew };
   a.root = el('div', { class: 'tour', 'data-testid': 'tour' },
     a.catcher = el('div', { class: 'tour-catch' }),
     a.hole = el('div', { class: 'tour-hole', 'aria-hidden': 'true' }),
@@ -89,6 +103,7 @@ async function waitFor(fn, ms) {
 async function go(i, dir) {
   const a = active;
   if (!a || a.busy || i < 0) return;
+  const STEPS = a.steps;
   if (i >= STEPS.length) { end(); return; }
   a.busy = true;
   // 首頁還在載入就等一下；已載入（或載入失敗）就不等，缺的步驟直接跳過
@@ -111,13 +126,14 @@ async function go(i, dir) {
 
 function render() {
   const a = active;
+  const STEPS = a.steps;
   const s = STEPS[a.i];
   const shown = STEPS.filter(x => !a.skipped.has(x.id));
   const n = shown.indexOf(s) + 1, total = shown.length;
   const last = !STEPS.slice(a.i + 1).some(x => !a.skipped.has(x.id));
-  a.titleEl.textContent = a.Z(s.title);
+  a.titleEl.textContent = a.Z(a.isNew ? `新功能｜${s.title}` : s.title);
   a.textEl.textContent = a.Z(s.text);
-  a.countEl.textContent = `${n} / ${total}`;
+  a.countEl.textContent = total > 1 ? `${n} / ${total}` : '';
   a.prevBtn.disabled = n <= 1;
   a.nextBtn.textContent = a.Z(last ? '完成' : '下一步');
   hooks.wb(a.bubble);
@@ -125,6 +141,7 @@ function render() {
   a.nextBtn.focus({ preventScroll: true });
   a.key = '';
   a.root.classList.add('ready'); // 第一步就緒前不顯示空泡泡
+  if (a.isNew && !a.marked) { a.marked = true; markSeen(); }
 }
 
 function holeFor(el) {

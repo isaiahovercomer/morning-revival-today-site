@@ -9,9 +9,9 @@ export const taipeiDate = (now = Date.now()) => new Intl.DateTimeFormat('en-CA',
 export function isCurrent(route, data, now = Date.now()) {
   if (!data || typeof data !== 'object' || data.error) return false;
   const d = taipeiDate(now);
-  if (route === 'today' || route === 'week') return data.today?.date === d;
   const w = data.week;
-  return !!(w?.weekStart && w?.weekEnd) && w.weekStart <= d && d <= w.weekEnd;
+  const inWeek = !!(w?.weekStart && w?.weekEnd) && w.weekStart <= d && d <= w.weekEnd;
+  return inWeek && (route !== 'today' && route !== 'week' || data.today?.date === d);
 }
 
 export function isFresh(route, data, now = Date.now()) {

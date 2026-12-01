@@ -71,7 +71,7 @@ const REVALIDATE_MS = 60_000; // 一分鐘內剛存的不再背景重抓（例�
 const apiUrl = (route, d) => API_BASE ? `${API_BASE}?api=${route}${d ? `&d=${d}` : ''}` : `api/${route}${d ? `/${d}` : ''}`;
 async function api(route, d) {
   const url = viewUrl = apiUrl(route, d);
-  if (reuse && memo.has(url)) return memo.get(url);
+  if (reuse && memo.has(url) && isCurrent(route, memo.get(url))) return memo.get(url);
   const hit = await getLocal(url);
   if (hit && isFresh(route, hit.data)) {
     memo.set(url, hit.data);

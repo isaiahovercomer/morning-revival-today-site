@@ -4,7 +4,7 @@
 // 繁簡：代理輸出一律繁體；選「簡中」時，介面與內容的每段文字都經 t2s 轉簡（el() 統一處理）。
 import { makeConv } from './zhconv.js';
 import { maybeStartTour, replayTour, initTour, tourActive } from './tour.js';
-import { isFresh, sameContent, getLocal, putLocal, pruneLocal } from './store.js';
+import { isFresh, isCurrent, sameContent, getLocal, putLocal, pruneLocal } from './store.js';
 import { rcvLink } from './rcv.js';
 import { applyWordBreaks, LEXICON } from './wrap.js';
 import { isIOS, isStandalone, installKind, installCopy } from './install.js';
@@ -14,7 +14,7 @@ import { initNotes, attachNotes, notebook } from './notes.js';
 const $app = document.getElementById('app');
 const $back = document.getElementById('back');
 const API_BASE = (window.MRT_CONFIG && window.MRT_CONFIG.apiBase) || '';
-export const BIBLE_URL = 'https://isaiahovercomer.github.io/interlinear-bible/';
+export const BIBLE_URL = 'https://interlinear-bible-bcq.pages.dev/'; // GitHub Pages 無法使用期間改指向 Cloudflare Pages（GitHub 恢復後可改回 https://isaiahovercomer.github.io/interlinear-bible/）
 
 // ---------- 設定（localStorage） ----------
 const SKEY = { lang: 'mrt.lang', script: 'mrt.script', theme: 'mrt.theme' };
@@ -83,6 +83,7 @@ async function api(route, d) {
   return remember(route, url, await apiFetch(url));
 }
 function remember(route, url, j) {
+  if (!isCurrent(route, j)) throw new Error('資料日期已過期，請連線後重新載入。');
   memo.set(url, j);
   if (isFresh(route, j)) putLocal(url, j);
   return j;
@@ -180,12 +181,18 @@ function chrome(view) {
   wb(document.querySelector('.topbar')); wb(document.getElementById('tabbar'));
 }
 
+function staleNotes(week) {
+  const sources = Object.entries(week.sources || {}).filter(([, v]) => v.stale).map(([k]) => k);
+  return week.stale || sources.length ? [el('p', { class: 'notice', text: `來源暫時取不到，顯示先前快取（${week.stale || sources.join('、')}）。` })] : [];
+}
+
 // ---------- 首頁 ----------
-async function home() {
+async function home(active) {
   chrome('home');
   document.title = Z('中英晨興聖言 TODAY');
   loading('載入本週進度…');
   const { week, today, days, psrp, segments } = await api('week');
+  if (!active()) return;
   const todayDay = days.find(d => d.day === today.day);
   const wk = `第${weekZh(week.weekNo)}週`;
   const head = el('header', { class: 'home-head' },
@@ -219,7 +226,7 @@ async function home() {
       list));
 
   // 頁面最下面不放「來源」「對應訓練」兩行（t106u）；來源失敗時各卡片自己標「暫缺（原因）」，暫用快取在上方提示
-  const notes = week.stale ? [el('p', { class: 'notice', text: `來源暫時取不到，顯示先前快取（${week.stale}）。` })] : [];
+  const notes = staleNotes(week);
   // 今日大按鈕是主要動作（不是內容卡），不做收合；其餘首頁卡片都可收合、預設展開
   pageCtx = readCtx(`home:${week.weekStart}`, week, `${wk}・${byLang('分段與禱研背講要點', 'Segments & PSRP points')}`, '#/');
   show(head, ...notes, btn, card, segCard(segments, week, today), psrpCard(psrp, week), installCard());
@@ -389,10 +396,11 @@ function prayerBlock(p, week) {
 }
 
 // ---------- 每日頁 ----------
-async function day(which) {
+async function day(which, active) {
   chrome(which === 'today' ? 'today' : 'day');
   loading('載入晨興聖言…');
   const j = await api(which === 'today' ? 'today' : 'day', which === 'today' ? 0 : which);
+  if (!active()) return;
   if (j.today?.sunday && which === 'today') return outlineView(j, true);
   const { week, day: d } = j;
   document.title = Z(`${d.weekday} ${md(d.date)}｜中英晨興聖言 TODAY`);
@@ -401,8 +409,7 @@ async function day(which) {
     el('h1', { 'data-testid': 'day-title', text: `第${weekZh(week.weekNo)}週・${d.weekday}　${md(d.date)}` }),
     settings.lang !== 'en' ? el('p', { class: 'msg-zh', text: week.message?.title || week.sheetTitle || '' }) : '',
     settings.lang !== 'zh' && week.englishTitle ? el('p', { class: 'msg-en', lang: 'en', text: `Week ${week.weekNo}: ${week.englishTitle}` }) : '');
-  const notes = [];
-  if (week.stale) notes.push(el('p', { class: 'notice', text: `來源暫時取不到，顯示先前快取（${week.stale}）。` }));
+  const notes = staleNotes(week);
 
   const zsec = (k) => d.zh?.sections.find(s => s.key === k);
   const esec = (title) => d.en?.sections.find(s => s.title === title);
@@ -438,10 +445,11 @@ function langSeg() {
 }
 
 // ---------- 主日／本週完整綱要 ----------
-async function outline() {
+async function outline(active) {
   chrome('outline');
   loading('載入本週完整綱要…');
-  outlineView(await api('outline'), false);
+  const j = await api('outline');
+  if (active()) outlineView(j, false);
 }
 function outlineView(j, sundayToday) {
   const { week, outline: ol } = j;
@@ -452,6 +460,7 @@ function outlineView(j, sundayToday) {
     settings.lang !== 'en' ? el('p', { class: 'msg-zh', text: week.message?.title || '' }) : '',
     settings.lang !== 'zh' && week.englishTitle ? el('p', { class: 'msg-en', lang: 'en', text: `Week ${week.weekNo}: ${week.englishTitle}` }) : '');
   const notes = sundayToday ? [el('p', { class: 'notice', 'data-testid': 'sunday-note', text: '今天是主日：顯示本週完整綱要（週一～週六每天的晨興聖言可從下方或首頁點進去）；明天（週一）起進入下一週。' })] : [];
+  notes.push(...staleNotes(week));
   const zh = ol?.zh ? zhItems(ol.zh.items, true) : missing(`中文綱目暫缺${srcErr(week, 'notion')}`);
   const en = ol?.en ? [ol.en.scripture ? el('p', { class: 'ref', text: `Scripture Reading: ${ol.en.scripture}` }) : '', enOutlineLines(ol.en.items.map(x => x.text))]
     : missing(`暫缺${srcErr(week, 'outlineEn')}`);
@@ -509,25 +518,29 @@ function notesView() {
 }
 
 // ---------- 路由 ----------
-let current = '';
+let current = '', routeId = 0;
 /** 同一頁只換顯示方式：用記住的資料重畫 */
 function redraw() { reuse = true; return route(); }
 export async function route() {
   const h = location.hash || '#/';
+  const id = ++routeId;
+  const active = () => id === routeId && (location.hash || '#/') === h;
   current = h;
   pageCtx = null;
   if (!reuse) openState.clear();
   try {
     await ensureScript();
+    if (!active()) return;
     const m = /^#\/day\/([1-6])$/.exec(h);
-    if (h === '#/today') await day('today');
-    else if (m) await day(+m[1]);
-    else if (h === '#/outline') await outline();
-    if ((h === '#/today' || m || h === '#/outline') && current === h) maybeStartTour({ newsOnly: true }); // 舊使用者直接開今日也看得到新功能介紹
+    if (h === '#/today') await day('today', active);
+    else if (m) await day(+m[1], active);
+    else if (h === '#/outline') await outline(active);
+    if (!active()) return;
+    if (h === '#/today' || m || h === '#/outline') maybeStartTour({ newsOnly: true }); // 舊使用者直接開今日也看得到新功能介紹
     else if (h === '#/settings') settingsView();
     else if (h === '#/notes') notesView();
-    else { await home(); if (current === h) maybeStartTour(); }
-  } catch (e) { fail(e); if (h === '#/' || h === '') maybeStartTour(); }
+    else { await home(active); if (active()) maybeStartTour(); }
+  } catch (e) { if (active()) { fail(e); if (h === '#/' || h === '') maybeStartTour(); } }
   finally { reuse = false; }
 }
 applyTheme();

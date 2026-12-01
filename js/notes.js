@@ -7,7 +7,7 @@
 //   復原／重做、儲存、筆記本（#/notes：所有標記與註記、匯出／匯入備份）。
 // 工具列關著時：長按選字後下方出現「畫重點／截圖／複製」；點已畫的重點可換色、加註記、複製、刪除。
 // 資料只存在這個裝置（localStorage mrt.notes.v1），不上傳。段落位置＝區塊＋語言＋第幾段（data-hk），另存原文核對。
-import { COLORS, STYLES, ALPHAS, DEFAULT_ALPHA, add, cut, hitAt, withQuotes, snap, sanitizeStore, flatten, countAll, rgbOf, newId } from './hlcore.js';
+import { COLORS, STYLES, ALPHAS, DEFAULT_ALPHA, add, mergeImportedHighlights, cut, hitAt, withQuotes, snap, sanitizeStore, flatten, countAll, rgbOf, newId } from './hlcore.js';
 import { icon } from './icons.js';
 import { renderShot, shareImage } from './shot.js';
 import { taipeiDate } from './store.js';
@@ -153,8 +153,9 @@ function commit() {
     pg.at = Date.now();
     if (!Object.keys(pg.p).length) delete store.pages[page.key];
   }
-  persist();
+  const saved = persist();
   refresh();
+  return saved;
 }
 /** segs：[{ p, s, e }]（各段落的範圍）；kind：add／erase */
 function apply(segs, kind) {
@@ -354,7 +355,7 @@ function openBar(open) {
 }
 function refresh() { if (tool.open) renderBar(); }
 function saveNow() {
-  if (page) commit(); else persist();
+  if (!(page ? commit() : persist())) return;
   const pg = page && store.pages[page.key];
   toast(tr(`已儲存在這個裝置：本頁 ${pg ? flatten(pg).length : 0} 處、全部 ${countAll(store)} 處標記（筆記本可看全部、匯出備份）。`,
     `Saved on this device: ${pg ? flatten(pg).length : 0} here, ${countAll(store)} in all.`));
@@ -626,20 +627,21 @@ async function importFile(f, rerender) {
   if (!f) return;
   try {
     const inc = sanitizeStore(JSON.parse(await f.text()));
-    let n = 0;
+    let n = 0, conflicts = 0;
     for (const [k, pg] of Object.entries(inc.pages)) {
       const cur = store.pages[k];
-      if (!cur) { store.pages[k] = pg; n += flatten(pg).length; continue; }
+      if (!cur) { store.pages[k] = { ...pg, p: {} }; }
+      const target = store.pages[k];
       for (const [hk, list] of Object.entries(pg.p)) {
-        const ids = new Set((cur.p[hk] || []).map(h => h.id));
-        let merged = cur.p[hk] || [];
-        for (const h of list) if (!ids.has(h.id)) { merged = add(merged, h); n++; }
-        cur.p[hk] = merged; cur.L[hk] ??= pg.L[hk]; cur.lb[hk] ??= pg.lb[hk];
+        const merged = mergeImportedHighlights(target.p[hk] || [], list);
+        n += merged.imported; conflicts += merged.conflicts;
+        target.p[hk] = merged.list; target.L[hk] ??= pg.L[hk]; target.lb[hk] ??= pg.lb[hk];
       }
-      cur.o = [...new Set([...cur.o, ...pg.o])];
+      target.o = [...new Set([...target.o, ...pg.o])];
     }
-    persist();
-    toast(tr(`已匯入 ${n} 處標記。`, `Imported ${n} highlights.`));
+    const saved = persist();
+    if (saved) toast(tr(`已匯入 ${n} 處標記。`, `Imported ${n} highlights.`));
+    if (conflicts) alert(tr(`${conflicts} 處衝突未匯入，現有標記與註記已保留。請保留備份檔以便處理。`, `${conflicts} conflicts were skipped. Existing highlights and notes were preserved. Keep the backup file.`));
     rerender();
   } catch (e) { toast(tr(`匯入失敗：不是本 App 的備份檔（${e.message}）`, `Import failed: ${e.message}`)); }
 }

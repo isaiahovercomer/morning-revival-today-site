@@ -6,10 +6,13 @@ const DATA_CACHE = 'mrt-data-v1';
 
 const SHELL = [
   './', 'index.html', 'config.js', 'manifest.webmanifest', 'css/app.css',
-  'js/boot.js', 'js/lang.js', 'js/app.js', 'js/tour.js', 'js/zhconv.js', 'js/store.js', 'js/rcv.js', 'js/wrap.js', 'js/install.js', 'js/icons.js', 'js/notes.js', 'js/hlcore.js', 'js/shot.js', 'js/zh/t2s.json',
-  'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png', 'icons/favicon-32.png',
+  'js/boot.js', 'js/lang.js', 'js/app.js', 'js/tour.js', 'js/zhconv.js', 'js/store.js', 'js/rcv.js', 'js/wrap.js', 'js/install.js', 'js/icons.js', 'js/notes.js', 'js/hlcore.js', 'js/shot.js',
+  'icons/icon.svg', 'icons/icon-192.png', 'icons/apple-touch-icon.png', 'icons/favicon-32.png',
 ];
+// 非首屏大型靜態資源（簡體詞庫、512px 圖示）改為執行時按需快取，減少首次安裝預抓流量
+const RUNTIME_ASSETS = ['js/zh/t2s.json', 'icons/icon-512.png', 'icons/maskable-512.png'];
 const SHELL_URLS = new Set(SHELL.map(p => new URL(p, self.registration.scope).href));
+const RUNTIME_URLS = new Set(RUNTIME_ASSETS.map(p => new URL(p, self.registration.scope).href));
 const API_BASE = new URL('api/', self.registration.scope).href;
 const isProxy = (url) => url.hostname === 'script.google.com' && /\/macros\/s\/[\w-]+\/exec$/.test(url.pathname);
 
@@ -53,7 +56,17 @@ self.addEventListener('fetch', (e) => {
   }
   const clean = url.origin + url.pathname;
   if (SHELL_URLS.has(clean)) e.respondWith(caches.open(SHELL_CACHE).then(c => c.match(clean)).then(r => r || fetch(req)));
+  else if (RUNTIME_URLS.has(clean)) e.respondWith(cacheFirst(e, req, clean));
 });
+
+async function cacheFirst(e, req, key) {
+  const cache = await caches.open(SHELL_CACHE);
+  const hit = await cache.match(key);
+  if (hit) return hit;
+  const res = await fetch(req);
+  if (res.ok) e.waitUntil(cache.put(key, res.clone()).catch(() => {}));
+  return res;
+}
 
 async function networkFirst(e, req) {
   const cache = await caches.open(DATA_CACHE);

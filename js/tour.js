@@ -79,9 +79,16 @@ function start(steps, isNew) {
       a.live = el('div', { class: 'tour-live', 'aria-live': 'polite', role: 'status' })));
   for (const t of ['pointerdown', 'click', 'touchstart']) a.catcher.addEventListener(t, (e) => { e.preventDefault(); e.stopPropagation(); }, { passive: false });
   addEventListener('keydown', onKey, true);
+  addEventListener('scroll', schedulePosition, { passive: true, capture: true });
+  addEventListener('resize', schedulePosition, { passive: true });
+  window.visualViewport?.addEventListener('resize', schedulePosition, { passive: true });
+  window.visualViewport?.addEventListener('scroll', schedulePosition, { passive: true });
+  if (typeof ResizeObserver === 'function') {
+    a.ro = new ResizeObserver(schedulePosition);
+    a.ro.observe(a.bubble);
+  }
   document.body.append(a.root);
   requestAnimationFrame(() => a.root.classList.add('on'));
-  a.raf = requestAnimationFrame(follow);
   a.Z = Z;
   go(0, 1);
 }
@@ -100,15 +107,31 @@ function onKey(e) {
   if (!a.bubble.contains(e.target)) { e.preventDefault(); e.stopImmediatePropagation(); }
 }
 
-const frame = () => new Promise(r => requestAnimationFrame(r));
-async function waitFor(fn, ms) {
-  const t0 = performance.now();
-  for (;;) {
-    const el = fn();
-    if (visible(el)) return el;
-    if (performance.now() - t0 >= ms) return null;
-    await frame();
-  }
+function waitFor(fn, ms) {
+  const first = fn();
+  if (visible(first)) return Promise.resolve(first);
+  if (ms <= 0) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (el) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      clearInterval(poll);
+      mo?.disconnect();
+      resolve(el);
+    };
+    const check = () => {
+      if (!active) { finish(null); return; }
+      const el = fn();
+      if (visible(el)) finish(el);
+    };
+    const root = $('#app') || document.body;
+    const mo = typeof MutationObserver === 'function' && root ? new MutationObserver(check) : null;
+    mo?.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'class'] });
+    const poll = setInterval(check, 80);
+    const timer = setTimeout(() => finish(null), ms);
+  });
 }
 
 async function go(i, dir) {
@@ -128,7 +151,9 @@ async function go(i, dir) {
     return;
   }
   a.i = i;
+  if (a.ro && a.target && a.target !== el) a.ro.unobserve(a.target);
   a.target = el;
+  a.ro?.observe(el);
   a.root.dataset.step = STEPS[i].id;
   const r = el.getBoundingClientRect();
   if (!el.closest('#tabbar') && (r.top < 56 || r.bottom > innerHeight - 80)) el.scrollIntoView({ block: 'center' });
@@ -156,6 +181,8 @@ function render() {
   a.nextBtn.focus({ preventScroll: true });
   a.key = '';
   a.root.classList.add('ready'); // 第一步就緒前不顯示空泡泡
+  position();
+  schedulePosition();
   if (a.isNew && !a.marked) { a.marked = true; markSeen(); }
 }
 
@@ -175,12 +202,10 @@ function bubbleFor(hole, bw, bh) {
   const x = Math.min(Math.max(cx - bw / 2, EDGE), innerWidth - EDGE - bw);
   return { x, y: Math.max(EDGE, y), side, ax: Math.min(Math.max(cx - x, 22), bw - 22) };
 }
-// 每個 frame 追蹤目標位置（捲動、旋轉螢幕都跟著走）
-function follow() {
+// 只在步驟切換、捲動、視窗縮放或目標尺寸變化時重算位置（避免 60fps 輪詢造成主執行緒負擔）
+function position() {
   const a = active;
-  if (!a) return;
-  a.raf = requestAnimationFrame(follow);
-  if (!a.target?.isConnected) return;
+  if (!a || !a.target?.isConnected) return;
   const hole = holeFor(a.target);
   const b = bubbleFor(hole, a.bubble.offsetWidth, a.bubble.offsetHeight);
   const k = `${hole.x},${hole.y},${hole.w},${hole.h}|${b.x},${b.y}`;
@@ -191,13 +216,26 @@ function follow() {
   a.bubble.dataset.side = b.side;
   a.arrow.style.left = `${b.ax}px`;
 }
+function schedulePosition() {
+  const a = active;
+  if (!a || a.raf) return;
+  a.raf = requestAnimationFrame(() => {
+    a.raf = 0;
+    position();
+  });
+}
 
 function end() {
   const a = active;
   if (!a) return;
   active = null;
   cancelAnimationFrame(a.raf);
+  a.ro?.disconnect();
   removeEventListener('keydown', onKey, true);
+  removeEventListener('scroll', schedulePosition, { capture: true });
+  removeEventListener('resize', schedulePosition);
+  window.visualViewport?.removeEventListener('resize', schedulePosition);
+  window.visualViewport?.removeEventListener('scroll', schedulePosition);
   a.root.classList.remove('on');
   a.root.classList.add('closing');
   setTimeout(() => a.root.remove(), matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 220);

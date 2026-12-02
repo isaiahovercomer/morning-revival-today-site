@@ -11,27 +11,38 @@ const $ = (s) => document.querySelector(s);
 const visible = (el) => el && el.getClientRects().length > 0 && !el.closest('[hidden]');
 
 const STEPS = [
-  { id: 'today', target: () => $('#today-btn'), title: '今日晨興聖言',
-    text: '每天打開點這裏：當天的禱背、綱目、晨興餵養、信息選讀，中文與 English 一一對照。主日則顯示本週完整綱要。' },
-  { id: 'week', target: () => $('#daylist'), title: '台中當週禱研背進度',
-    text: '本週禱研背進度：週一到週六每天的禱背出處，點進去看當天內容；標「今天」的是今天，最下面「主日」是本週完整綱要。' },
-  { id: 'seg', target: () => $('#seg-card .blk-head'), title: '台中本週分段・段落要點',
-    text: '每週PSRP 表格 D1～D6 左側的「分段」與「段落要點」：每段一列，粗體是段落要點，下面是分段，右邊小標是啟示／應用／結果；今天那段會標出來。' },
-  { id: 'psrp', target: () => $('#psrp-card .blk-head'), title: '台中禱研背講要點',
-    text: '每週PSRP 表格下面的帶領要點，分三色：指引（帶領步驟）、綱目（綱目思路與要點）、經文（經文引用）；上方有顏色說明。' },
-  { id: 'outline', target: () => $('#tabbar [data-tab="outline"]'), title: '本週綱要',
-    text: '整篇綱要（中文＋官方英文綱目）一次看完。' },
-  { id: 'settings', target: () => $('#tabbar [data-tab="settings"]'), title: '設定',
-    text: '切換顯示語言、繁體／簡體、版面配色（暖白、白天、護眼、黑夜），也可以重看這份教學。' },
-  { id: 'bible', target: () => $('#tabbar [data-tab="bible"]'), title: '原文聖經',
-    text: '另開新分頁到「原文對照聖經」，查經文的希臘文、希伯來文原文。' },
-  { id: 'hl', since: 3, target: () => $('#hl-fab'), title: '畫重點・筆記・截圖',
-    text: '閱讀頁右下角這支筆：點開工具列，左右劃過文字就畫重點（多種顏色、筆觸、透明度，自動對齊整個詞），還有橡皮擦、復原、一鍵截圖存到相簿。點畫過的重點可加註記；全部存在這支手機，「筆記本」可看全部、匯出備份。' },
-  { id: 'install', since: 2, target: () => $('#install-card'), title: '加到主畫面',
-    text: '加到手機主畫面後就像 App 一樣，每天一點就開：這張卡有安裝按鈕或步驟，iPhone／iPad 用 Safari「分享 › 加入主畫面」；設定頁也有「加到主畫面」。首頁每張卡片都可以「收合／展開」，預設全部展開。' },
+  { id: 'today', target: () => $('#today-btn'), title: '今日晨興聖言', enTitle: 'Today’s Morning Revival',
+    text: '每天打開點這裏：當天的禱背、綱目、晨興餵養、信息選讀，中文與 English 一一對照。主日則顯示本週完整綱要。',
+    enText: 'Tap here each day for today’s pray-reading & reciting, Outline, Morning Nourishment, and Today’s Reading. On the Lord’s Day, this opens the full outline for the week.' },
+  { id: 'week', target: () => $('#daylist'), title: '台中當週禱研背進度', enTitle: 'Taichung: Weekly progress',
+    text: '本週禱研背進度：週一到週六每天的禱背出處，點進去看當天內容；標「今天」的是今天，最下面「主日」是本週完整綱要。',
+    enText: 'This week’s pray-reading and reciting schedule from Monday to Saturday, plus the Lord’s Day full outline at the bottom.' },
+  { id: 'seg', target: () => $('#seg-card .blk-head'), title: '台中本週分段・段落要點', enTitle: 'Taichung: Segments & key points',
+    text: '每週PSRP 表格 D1～D6 左側的「分段」與「段落要點」：每段一列，粗體是段落要點，下面是分段，右邊小標是啟示／應用／結果；今天那段會標出來。',
+    enText: 'Weekly segments and key points for Days 1–6, with Revelation / Application / Result tags and today’s segment highlighted.' },
+  { id: 'psrp', target: () => $('#psrp-card .blk-head'), title: '台中禱研背講要點', enTitle: 'Taichung: PSRP points',
+    text: '每週PSRP 表格下面的帶領要點，分三色：指引（帶領步驟）、綱目（綱目思路與要點）、經文（經文引用）；上方有顏色說明。',
+    enText: 'Guiding points for pray-reading, reciting, and speaking, colour-coded into Guide, Outline, and Verse.' },
+  { id: 'outline', target: () => $('#tabbar [data-tab="outline"]'), title: '本週綱要', enTitle: 'Full Outline',
+    text: '整篇綱要（中文＋官方英文綱目）一次看完。',
+    enText: 'Read the complete message outline for the week in one place.' },
+  { id: 'settings', target: () => $('#tabbar [data-tab="settings"]'), title: '設定', enTitle: 'Settings',
+    text: '切換顯示語言、繁體／簡體、版面配色（暖白、白天、護眼、黑夜），也可以重看這份教學。',
+    enText: 'Switch display language, Chinese script, and colour theme (Warm, Day, Eye-care, Night), or replay this walkthrough.' },
+  { id: 'bible', target: () => $('#tabbar [data-tab="bible"]'), title: '原文聖經', enTitle: 'Interlinear Bible',
+    text: '另開新分頁到「原文對照聖經」，查經文的希臘文、希伯來文原文。',
+    enText: 'Opens the Interlinear Bible in a new tab to look up the Greek and Hebrew text.' },
+  { id: 'hl', since: 3, target: () => $('#hl-fab'), title: '畫重點・筆記・截圖', enTitle: 'Highlights, notes & snap',
+    text: '閱讀頁右下角這支筆：點開工具列，左右劃過文字就畫重點（多種顏色、筆觸、透明度，自動對齊整個詞），還有橡皮擦、復原、一鍵截圖存到相簿。點畫過的重點可加註記；全部存在這支手機，「筆記本」可看全部、匯出備份。',
+    enText: 'Tap the pen at the bottom right of any reading page to highlight text, erase, add notes, or save clean images to Photos. Everything stays on this device and can be backed up from the Notebook.' },
+  { id: 'install', since: 2, target: () => $('#install-card'), title: '加到主畫面', enTitle: 'Add to Home Screen',
+    text: '加到手機主畫面後就像 App 一樣，每天一點就開：這張卡有安裝按鈕或步驟，iPhone／iPad 用 Safari「分享 › 加入主畫面」；設定頁也有「加到主畫面」。首頁每張卡片都可以「收合／展開」，預設全部展開。',
+    enText: 'Add this site to your Home Screen so it opens like an app with one tap. Every card on Home can also be collapsed or expanded.' },
 ];
 
-let hooks = { Z: (s) => s, el: null, wb: () => {} };
+let hooks = { Z: (s) => s, el: null, wb: () => {}, settings: null };
+const isEn = () => hooks.settings?.lang === 'en';
+const tr = (zh, en) => (isEn() ? en : zh);
 export function initTour(h) { hooks = { ...hooks, ...h }; }
 // 看過的教學版本：null＝第一次用；讀不到 localStorage 就當看過（不打擾）
 const seenVersion = () => { try { const v = localStorage.getItem(KEY); return v == null ? null : (+v || 0); } catch { return TOUR_VERSION; } };
@@ -62,9 +73,9 @@ function start(steps, isNew) {
       el('div', { class: 'tour-head' }, a.titleEl = el('h2', { id: 'tour-title' }), a.countEl = el('span', { class: 'tour-count', 'aria-hidden': 'true' })),
       a.textEl = el('p', { id: 'tour-text' }),
       el('div', { class: 'tour-btns' },
-        a.skipBtn = el('button', { type: 'button', class: 'tour-skip press', onclick: () => end() }, '略過'),
-        a.prevBtn = el('button', { type: 'button', class: 'tour-prev press', onclick: () => go(a.i - 1, -1) }, '上一步'),
-        a.nextBtn = el('button', { type: 'button', class: 'tour-next press', onclick: () => go(a.i + 1, 1) }, '下一步')),
+        a.skipBtn = el('button', { type: 'button', class: 'tour-skip press', onclick: () => end() }, tr('略過', 'Skip')),
+        a.prevBtn = el('button', { type: 'button', class: 'tour-prev press', onclick: () => go(a.i - 1, -1) }, tr('上一步', 'Back')),
+        a.nextBtn = el('button', { type: 'button', class: 'tour-next press', onclick: () => go(a.i + 1, 1) }, tr('下一步', 'Next'))),
       a.live = el('div', { class: 'tour-live', 'aria-live': 'polite', role: 'status' })));
   for (const t of ['pointerdown', 'click', 'touchstart']) a.catcher.addEventListener(t, (e) => { e.preventDefault(); e.stopPropagation(); }, { passive: false });
   addEventListener('keydown', onKey, true);
@@ -131,13 +142,17 @@ function render() {
   const shown = STEPS.filter(x => !a.skipped.has(x.id));
   const n = shown.indexOf(s) + 1, total = shown.length;
   const last = !STEPS.slice(a.i + 1).some(x => !a.skipped.has(x.id));
-  a.titleEl.textContent = a.Z(a.isNew ? `新功能｜${s.title}` : s.title);
-  a.textEl.textContent = a.Z(s.text);
+  const title = isEn() ? s.enTitle : s.title;
+  const text = isEn() ? s.enText : s.text;
+  a.titleEl.textContent = a.Z(a.isNew ? tr(`新功能｜${title}`, `New｜${title}`) : title);
+  a.textEl.textContent = a.Z(text);
   a.countEl.textContent = total > 1 ? `${n} / ${total}` : '';
   a.prevBtn.disabled = n <= 1;
-  a.nextBtn.textContent = a.Z(last ? '完成' : '下一步');
+  a.skipBtn.textContent = a.Z(tr('略過', 'Skip'));
+  a.prevBtn.textContent = a.Z(tr('上一步', 'Back'));
+  a.nextBtn.textContent = a.Z(last ? tr('完成', 'Done') : tr('下一步', 'Next'));
   hooks.wb(a.bubble);
-  a.live.textContent = a.Z(`第 ${n} 步，共 ${total} 步。${s.title}。${s.text}`);
+  a.live.textContent = a.Z(tr(`第 ${n} 步，共 ${total} 步。${title}。${text}`, `Step ${n} of ${total}. ${title}. ${text}`));
   a.nextBtn.focus({ preventScroll: true });
   a.key = '';
   a.root.classList.add('ready'); // 第一步就緒前不顯示空泡泡

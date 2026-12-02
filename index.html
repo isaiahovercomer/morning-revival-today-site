@@ -22,6 +22,7 @@
 <script src="js/boot.js"></script>
 <script src="config.js"></script>
 <script type="module" src="js/app.js"></script>
+<link rel="modulepreload" href="js/lang.js">
 <link rel="modulepreload" href="js/zhconv.js">
 <link rel="modulepreload" href="js/tour.js">
 <link rel="modulepreload" href="js/store.js">
@@ -36,6 +37,7 @@
   <header class="topbar">
     <a id="back" class="topbar-back press" href="#/" hidden></a>
     <span class="topbar-title" id="topbar-title">中英晨興聖言 TODAY</span>
+    <button type="button" id="topbar-lang" class="topbar-lang press" data-testid="topbar-lang" aria-label="切換顯示語言（中文／English）">中/EN</button>
   </header>
   <main id="app" aria-live="polite">
     <div class="loading" role="status">

@@ -545,6 +545,8 @@ export function initNotes(ctx) {
 /** info：閱讀頁的 { key, title, sub, en, src, href, from, to }；不是閱讀頁傳 null */
 export function attachNotes(info) {
   if (!ui) return;
+  ui.fab.setAttribute('aria-label', C.Z(tr('畫重點工具', 'Highlight tools')));
+  ui.bar.setAttribute('aria-label', C.Z(tr('畫重點工具列', 'Highlight toolbar')));
   page = info;
   hidePop(); hideSel();
   if (ui.sheet && !ui.sheet.hidden && !info) ui.sheet.hidden = true;

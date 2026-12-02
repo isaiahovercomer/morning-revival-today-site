@@ -3,6 +3,7 @@
 // 所有來源文字一律用 textContent／createTextNode 放進 DOM，不用 innerHTML。
 // 繁簡：代理輸出一律繁體；選「簡中」時，介面與內容的每段文字都經 t2s 轉簡（el() 統一處理）。
 import { makeConv } from './zhconv.js';
+import { detectDefaultLang, htmlLang } from './lang.js';
 import { maybeStartTour, replayTour, initTour, tourActive } from './tour.js';
 import { isFresh, isCurrent, sameContent, getLocal, putLocal, pruneLocal } from './store.js';
 import { rcvLink } from './rcv.js';
@@ -25,8 +26,13 @@ const THEMES = [['warm', '暖白', 'Warm'], ['light', '白天', 'Day'], ['eye', 
 function readSetting(k, ok, dflt) {
   try { const v = localStorage.getItem(SKEY[k]) ?? (k === 'lang' ? localStorage.getItem('mrv.lang') : null); return ok.some(([x]) => x === v) ? v : dflt; } catch { return dflt; }
 }
-export const settings = { lang: readSetting('lang', LANGS, 'both'), script: readSetting('script', SCRIPTS, 'tw'), theme: readSetting('theme', THEMES, 'warm') };
-function saveSetting(k, v) { settings[k] = v; try { localStorage.setItem(SKEY[k], v); } catch {} }
+export const settings = { lang: readSetting('lang', LANGS, detectDefaultLang()), script: readSetting('script', SCRIPTS, 'tw'), theme: readSetting('theme', THEMES, 'warm') };
+let lastZhLang = settings.lang === 'zh' ? 'zh' : 'both';
+function saveSetting(k, v) {
+  settings[k] = v;
+  if (k === 'lang' && v !== 'en') lastZhLang = v;
+  try { localStorage.setItem(SKEY[k], v); } catch {}
+}
 
 // ---------- 繁簡 ----------
 let t2s = null;
@@ -36,7 +42,7 @@ async function ensureScript() {
     if (!r.ok) throw new Error(`zh/t2s.json: HTTP ${r.status}`);
     t2s = makeConv(await r.json());
   }
-  document.documentElement.lang = settings.script === 'cn' ? 'zh-Hans' : 'zh-Hant';
+  document.documentElement.lang = htmlLang(settings.lang, settings.script);
 }
 /** 介面與內容的中文：簡中模式轉簡體；其他原樣 */
 export const Z = (s) => (settings.script === 'cn' && t2s ? t2s(s) : String(s ?? ''));
@@ -83,7 +89,7 @@ async function api(route, d) {
   return remember(route, url, await apiFetch(url));
 }
 function remember(route, url, j) {
-  if (!isCurrent(route, j)) throw new Error('資料日期已過期，請連線後重新載入。');
+  if (!isCurrent(route, j)) throw new Error(enOr('資料日期已過期，請連線後重新載入。', 'Data is out of date. Please reconnect and reload.'));
   memo.set(url, j);
   if (isFresh(route, j)) putLocal(url, j);
   return j;
@@ -110,14 +116,20 @@ const idle = (fn) => (window.requestIdleCallback ? requestIdleCallback(fn, { tim
 async function apiFetch(url) {
   let r;
   try { r = await fetch(url, { headers: { accept: 'application/json' } }); } catch (e) {
-    throw new Error(API_BASE ? `連不上代理（Apps Script）。可能是網路中斷，或代理剛部署、擁有者尚未在 Apps Script 編輯器執行 setup 授權一次（${e.message}）` : `連不上資料來源（${e.message}）`);
+    throw new Error(API_BASE
+      ? enOr(`連不上代理（Apps Script）。可能是網路中斷，或代理剛部署、擁有者尚未在 Apps Script 編輯器執行 setup 授權一次（${e.message}）`,
+        `Could not reach the proxy (Apps Script). Please check your connection (${e.message}).`)
+      : enOr(`連不上資料來源（${e.message}）`, `Could not reach the data source (${e.message}).`));
   }
   const text = await r.text();
   let j = null;
   try { j = JSON.parse(text); } catch {}
   if (!j) {
     // Apps Script 尚未授權／停用時回 HTML（403 Access Denied 等）
-    throw new Error(API_BASE ? `代理（Apps Script）沒有回應資料（HTTP ${r.status}）。若剛部署，需要擁有者在 Apps Script 編輯器執行 setup 授權一次。` : `HTTP ${r.status}`);
+    throw new Error(API_BASE
+      ? enOr(`代理（Apps Script）沒有回應資料（HTTP ${r.status}）。若剛部署，需要擁有者在 Apps Script 編輯器執行 setup 授權一次。`,
+        `The proxy (Apps Script) returned no data (HTTP ${r.status}).`)
+      : `HTTP ${r.status}`);
   }
   if (!r.ok || j.error) throw new Error(j.error ? `${j.error}${j.detail ? `：${j.detail}` : ''}` : `HTTP ${r.status}`);
   return j;
@@ -150,79 +162,100 @@ function loading(msg) {
   const line = () => el('i', { class: 'skel-line' }); // 寬度用 CSS nth-child（CSP 不允許 style 屬性）
   show(el('div', { class: 'loading', role: 'status' },
     el('p', { class: 'skel-msg', text: msg }),
-    API_BASE ? el('p', { class: 'loading-sub', text: '第一次讀取本週資料時，代理要即時抓取來源，約需 10～30 秒；之後再開會先顯示本機存好的內容。' }) : '',
+    API_BASE ? el('p', { class: 'loading-sub', text: enOr('第一次讀取本週資料時，代理要即時抓取來源，約需 10～30 秒；之後再開會先顯示本機存好的內容。',
+      'First load this week fetches live content via proxy (about 10–30 seconds). Future visits show cached content first.') }) : '',
     el('div', { class: 'skel-btn', 'aria-hidden': 'true' }),
     [4, 3].map(n => el('div', { class: 'skel-card', 'aria-hidden': 'true' }, Array.from({ length: n }, line)))));
 }
 function fail(e) {
   pageCtx = null;
-  show(el('p', { class: 'error', role: 'alert', 'data-testid': 'error', text: `取不到資料：${e.message}` }),
-    el('p', { class: 'center' }, el('button', { type: 'button', class: 'btn press', onclick: () => route() }, '重新載入')));
+  show(el('p', { class: 'error', role: 'alert', 'data-testid': 'error', text: enOr(`取不到資料：${e.message}`, `Could not load data: ${e.message}`) }),
+    el('p', { class: 'center' }, el('button', { type: 'button', class: 'btn press', onclick: () => route() }, enOr('重新載入', 'Retry'))));
 }
 
 // ---------- 版面：上方標題、頁尾、底部選單 ----------
 const FOOT = '晨興聖言屬出版內容：本站不存放全文，於瀏覽時經代理即時取得，僅供個人追求。'; // 與 index.html 靜態頁尾同字
+const FOOT_EN = 'The Holy Word for Morning Revival is published content: this site does not store full texts and fetches them live via proxy for personal pursuit only.';
+const $topbarLang = document.getElementById('topbar-lang');
+if ($topbarLang) {
+  $topbarLang.addEventListener('click', () => {
+    saveSetting('lang', settings.lang === 'en' ? lastZhLang : 'en');
+    redraw();
+  });
+}
 function chrome(view) {
-  document.getElementById('topbar-title').textContent = Z('中英晨興聖言 TODAY');
-  $back.textContent = Z('‹ 首頁');
+  document.getElementById('topbar-title').textContent = Z(enOr('中英晨興聖言 TODAY', 'Morning Revival TODAY'));
+  $back.textContent = Z(enOr('‹ 首頁', '‹ Home'));
   $back.hidden = view === 'home';
-  document.getElementById('foot').replaceChildren(el('p', { text: FOOT }));
+  if ($topbarLang) {
+    $topbarLang.textContent = '中/EN';
+    $topbarLang.setAttribute('aria-label', settings.lang === 'en' ? 'Switch to Chinese' : Z('切換為英文（English）'));
+    $topbarLang.setAttribute('aria-pressed', String(settings.lang === 'en'));
+  }
+  document.getElementById('foot').replaceChildren(el('p', { text: enOr(FOOT, FOOT_EN) }));
   // 圖示是自繪 inline SVG（js/icons.js，aria-hidden）；可見文字標籤照舊
   const tab = (key, href, label) => el('a', { href, class: `tab press${view === key ? ' on' : ''}`, 'data-tab': key, ...(view === key ? { 'aria-current': 'page' } : {}) },
     icon(key, 'tab-ic'), el('span', { class: 'tab-t', text: label }));
-  document.getElementById('tabbar').replaceChildren(
-    tab('home', '#/', '首頁'),
-    tab('today', '#/today', '今日'),
-    tab('outline', '#/outline', '本週綱要'),
-    tab('settings', '#/settings', '設定'),
+  const tabbar = document.getElementById('tabbar');
+  tabbar.setAttribute('aria-label', Z(enOr('主選單', 'Main navigation')));
+  tabbar.replaceChildren(
+    tab('home', '#/', enOr('首頁', 'Home')),
+    tab('today', '#/today', enOr('今日', 'Today')),
+    tab('outline', '#/outline', enOr('本週綱要', 'Outline')),
+    tab('settings', '#/settings', enOr('設定', 'Settings')),
     // 書形圖示右上已有外連箭頭，標籤不再加 ↗
-    el('a', { href: BIBLE_URL, target: '_blank', rel: 'noopener noreferrer', class: 'tab tab-ext press', 'data-tab': 'bible', 'data-testid': 'bible-link', 'aria-label': '原文聖經（另開新分頁）' },
-      icon('bible', 'tab-ic'), el('span', { class: 'tab-t', text: '原文聖經' })));
-  wb(document.querySelector('.topbar')); wb(document.getElementById('tabbar'));
+    el('a', { href: BIBLE_URL, target: '_blank', rel: 'noopener noreferrer', class: 'tab tab-ext press', 'data-tab': 'bible', 'data-testid': 'bible-link', 'aria-label': enOr('原文聖經（另開新分頁）', 'Interlinear Bible (opens in a new tab)') },
+      icon('bible', 'tab-ic'), el('span', { class: 'tab-t', text: enOr('原文聖經', 'Bible') })));
+  wb(document.querySelector('.topbar')); wb(tabbar);
 }
 
 function staleNotes(week) {
   const sources = Object.entries(week.sources || {}).filter(([, v]) => v.stale).map(([k]) => k);
-  return week.stale || sources.length ? [el('p', { class: 'notice', text: `來源暫時取不到，顯示先前快取（${week.stale || sources.join('、')}）。` })] : [];
+  return week.stale || sources.length ? [el('p', { class: 'notice', text: enOr(`來源暫時取不到，顯示先前快取（${week.stale || sources.join('、')}）。`, `Source temporarily unavailable; showing cached content (${week.stale || sources.join(', ')}).`) })] : [];
 }
 
 // ---------- 首頁 ----------
 async function home(active) {
   chrome('home');
-  document.title = Z('中英晨興聖言 TODAY');
-  loading('載入本週進度…');
+  document.title = Z(enOr('中英晨興聖言 TODAY', 'Morning Revival TODAY'));
+  loading(enOr('載入本週進度…', 'Loading this week’s progress…'));
   const { week, today, days, psrp, segments } = await api('week');
   if (!active()) return;
   const todayDay = days.find(d => d.day === today.day);
   const wk = `第${weekZh(week.weekNo)}週`;
+  const enTodayWeekday = today.sunday ? 'Lord’s Day' : (DAY_FULL_EN[todayDay?.day || today.day] || '');
   const head = el('header', { class: 'home-head' },
-    el('h1', { text: '中英晨興聖言' }),
-    el('p', { text: `${today.date.replace(/-/g, '/')}　${today.weekday}　·　${week.training}` }));
+    el('h1', { text: enOr('中英晨興聖言', 'Morning Revival') }),
+    el('p', { text: settings.lang === 'en'
+      ? `${today.date.replace(/-/g, '/')}  ${enTodayWeekday} · Week ${week.weekNo}`
+      : `${today.date.replace(/-/g, '/')}　${today.weekday}　·　${week.training}` }));
 
   const btn = el('a', { class: 'today-btn press', href: '#/today', id: 'today-btn', 'data-testid': 'today-btn' },
     el('span', { class: 'tb-kicker', text: 'TODAY' }),
-    el('span', { class: 'tb-main', text: '今日晨興聖言' }),
-    el('span', { class: 'tb-sub', text: `${wk}・${today.sunday ? '主日：本週完整綱要' : todayDay?.weekday || ''}　${week.message?.title || ''}` }),
+    el('span', { class: 'tb-main', text: enOr('今日晨興聖言', 'Today’s Morning Revival') }),
+    el('span', { class: 'tb-sub', text: settings.lang === 'en'
+      ? `Week ${week.weekNo} · ${today.sunday ? 'Lord’s Day: Full Outline' : enTodayWeekday}${week.englishTitle ? ` · ${week.englishTitle}` : ''}`
+      : `${wk}・${today.sunday ? '主日：本週完整綱要' : todayDay?.weekday || ''}　${week.message?.title || ''}` }),
     el('span', { class: 'tb-go', 'aria-hidden': 'true', text: '›' }));
 
   const list = el('ul', { class: 'daylist', id: 'daylist' }, days.map(d => el('li', {},
     el('a', { href: `#/day/${d.day}`, class: `press${!today.sunday && d.day === today.day ? ' is-today' : ''}`, 'data-day': d.day },
-      el('span', { class: 'd-name' }, d.weekday, !today.sunday && d.day === today.day ? el('span', { class: 'd-today', text: '今天' }) : ''),
+      el('span', { class: 'd-name' }, settings.lang === 'en' ? DAY_EN[d.day] : d.weekday, !today.sunday && d.day === today.day ? el('span', { class: 'd-today', text: enOr('今天', 'Today') }) : ''),
       el('span', { class: 'd-date', text: md(d.date) }),
       el('span', { class: 'd-ref', text: [d.outlineRef, d.verseRef].filter(Boolean).join('｜') || '—' }),
       el('span', { class: 'd-go', 'aria-hidden': 'true', text: '›' })))),
   el('li', {}, el('a', { href: '#/outline', class: `press outline-link${today.sunday ? ' is-today' : ''}`, 'data-testid': 'outline-link' },
-    el('span', { class: 'd-name' }, '主日', today.sunday ? el('span', { class: 'd-today', text: '今天' }) : ''),
+    el('span', { class: 'd-name' }, enOr('主日', 'Lord’s Day'), today.sunday ? el('span', { class: 'd-today', text: enOr('今天', 'Today') }) : ''),
     el('span', { class: 'd-date', text: md(week.weekEnd) }),
-    el('span', { class: 'd-ref', text: '本週完整綱要（中英）' }),
+    el('span', { class: 'd-ref', text: enOr('本週完整綱要（中英）', 'Full Outline (This Week)') }),
     el('span', { class: 'd-go', 'aria-hidden': 'true', text: '›' }))));
 
   const card = collapsible(el('section', { class: 'hcard week-card', id: 'week-card', 'data-testid': 'week', 'aria-labelledby': 'wk-h' }), 'week',
     el('div', { class: 'blk-title' },
       el('span', { class: 'hc-label', text: homeTitle(WEEK_ZH, WEEK_EN) }),
-      el('h2', { id: 'wk-h', text: week.message?.title || wk })),
+      el('h2', { id: 'wk-h', text: settings.lang === 'en' ? (week.englishTitle ? `Week ${week.weekNo}: ${week.englishTitle}` : `Week ${week.weekNo}`) : (week.message?.title || wk) })),
     el('div', { class: 'blk-body', id: 'week-body' },
-      el('p', { class: 'wk-meta', text: `${week.range}　${week.training}${week.englishTitle ? `　·　${week.englishTitle}` : ''}` }),
+      el('p', { class: 'wk-meta', text: settings.lang === 'en' ? `${week.range} · Week ${week.weekNo}` : `${week.range}　${week.training}${week.englishTitle ? `　·　${week.englishTitle}` : ''}` }),
       list));
 
   // 頁面最下面不放「來源」「對應訓練」兩行（t106u）；來源失敗時各卡片自己標「暫缺（原因）」，暫用快取在上方提示
@@ -237,6 +270,7 @@ async function home(active) {
 // 手機一張卡：每段一列＝日子｜中欄小標｜段落要點（粗體）｜分段（內文）；三欄全空的天併入上一段（例「週一～週二」）。
 const SEG_ZH = '本週分段・段落要點', SEG_EN = 'This week’s segments & key points';
 const DAY_EN = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const DAY_FULL_EN = ['', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const MID_EN = { 啟示: 'Revelation', 應用: 'Application', 結果: 'Result', 目標: 'Goal', 經歷: 'Experience', 原則: 'Principle', 背景: 'Background', 引言: 'Introduction' };
 function segGroups(items) {
   const out = [];
@@ -263,7 +297,8 @@ function segCard(segments, week, today) {
           g.mid ? el('span', { class: 'seg-mid', 'data-testid': 'seg-mid', text: midText(g.mid) }) : ''),
         g.point ? el('strong', { class: 'seg-point', lang: 'zh-Hant', text: g.point }) : '',
         g.seg ? el('p', { class: 'seg-text', lang: 'zh-Hant', text: g.seg }) : '')))
-      : missing(`分段・段落要點暫缺${week.sources.sheet?.ok ? '（試算表分頁的 D1～D6 左側還沒有填）' : srcErr(week, 'sheet')}`));
+      : missing(enOr(`分段・段落要點暫缺${week.sources.sheet?.ok ? '（試算表分頁的 D1～D6 左側還沒有填）' : srcErr(week, 'sheet')}`,
+        `Segments & key points are currently unavailable${week.sources.sheet?.ok ? ' (not yet filled in the sheet)' : srcErr(week, 'sheet')}.`)));
   return collapsible(el('section', { class: 'hcard blk seg-card', id: 'seg-card', 'data-testid': 'seg', 'aria-labelledby': 'seg-h' }),
     'seg', el('h2', { id: 'seg-h', text: homeTitle(SEG_ZH, SEG_EN) }), body);
 }
@@ -280,7 +315,8 @@ function psrpCard(psrp, week) {
     psrp?.items?.length
       ? el('ul', { class: 'psrp-list', lang: 'zh-Hant' }, psrp.items.map(it => el('li', { class: `psrp-i psrp-${it.type}`, 'data-type': it.type },
         el('span', { class: 'psrp-tag', text: tag[it.type] }), it.text)))
-      : missing(`禱研背講要點暫缺${week.sources.sheet?.ok ? '（試算表分頁的表格下面還沒有文字）' : srcErr(week, 'sheet')}`));
+      : missing(enOr(`禱研背講要點暫缺${week.sources.sheet?.ok ? '（試算表分頁的表格下面還沒有文字）' : srcErr(week, 'sheet')}`,
+        `Pray-reading, reciting & speaking points are currently unavailable${week.sources.sheet?.ok ? ' (no notes below the sheet table yet)' : srcErr(week, 'sheet')}.`)));
   return collapsible(el('section', { class: 'hcard blk psrp', id: 'psrp-card', 'data-testid': 'psrp', 'aria-labelledby': 'psrp-h' }),
     'psrp', el('h2', { id: 'psrp-h', text: homeTitle(PSRP_ZH, PSRP_EN) }), body);
 }
@@ -376,7 +412,7 @@ function rcvAnchor(ref) {
 // 內容下方不放來源／說明灰色小字（t111u）
 function enVerses(p) {
   const v = p?.verseEn;
-  if (!v?.verses?.length) return [missing(p?.verseRef ? '暫缺：附經文英文綱目與當天 Morning Nourishment 都對不到這處經文。' : '暫缺'), rcvAnchor(p?.verseRef)];
+  if (!v?.verses?.length) return [missing(p?.verseRef ? enOr('暫缺：附經文英文綱目與當天 Morning Nourishment 都對不到這處經文。', 'Unavailable: no matching verse in the English outline or Morning Nourishment.') : enOr('暫缺', 'Unavailable')), rcvAnchor(p?.verseRef)];
   return v.verses.map(x => el('strong', { class: 'p-text pray-verse pray-verse-en', 'data-testid': 'pray-verse-en', 'data-ref': x.ref },
     v.verses.length > 1 ? el('span', { class: 'p-vno', text: `${x.ref.replace(/^.*:/, '')} ` }) : '', x.text));
 }
@@ -389,24 +425,24 @@ function prayerBlock(p, week) {
   const en = [
     el('span', { class: 'p-ref', text: 'Pray-reading, reciting outline' }),
     p?.en ? el('strong', { class: 'p-text pray-outline-en', text: p.en.text })
-      : missing(p ? '暫缺：英文綱目對不上這個出處，或英文綱目取不到。' : '暫缺'),
+      : missing(p ? enOr('暫缺：英文綱目對不上這個出處，或英文綱目取不到。', 'Unavailable: no matching English outline point.') : enOr('暫缺', 'Unavailable')),
     el('span', { class: 'p-ref', text: `Pray-reading, reciting verses${p?.verseEn ? `　${p.verseEn.ref}` : ''}` }),
     enVerses(p)];
-  return block('pray', '禱背', 'Pray-reading, reciting', zh, en, { 'aria-label': '今日禱背' });
+  return block('pray', '禱背', 'Pray-reading, reciting', zh, en, { 'aria-label': enOr('今日禱背', 'Today’s pray-reading and reciting') });
 }
 
 // ---------- 每日頁 ----------
 async function day(which, active) {
   chrome(which === 'today' ? 'today' : 'day');
-  loading('載入晨興聖言…');
+  loading(enOr('載入晨興聖言…', 'Loading Morning Revival…'));
   const j = await api(which === 'today' ? 'today' : 'day', which === 'today' ? 0 : which);
   if (!active()) return;
   if (j.today?.sunday && which === 'today') return outlineView(j, true);
   const { week, day: d } = j;
-  document.title = Z(`${d.weekday} ${md(d.date)}｜中英晨興聖言 TODAY`);
+  document.title = Z(enOr(`${d.weekday} ${md(d.date)}｜中英晨興聖言 TODAY`, `${DAY_EN[d.day]} ${md(d.date)}｜Morning Revival TODAY`));
   const head = el('header', { class: 'day-head' },
-    el('span', { class: 'hc-label', text: which === 'today' ? '今日晨興聖言' : byLang(WEEK_ZH, WEEK_EN) }),
-    el('h1', { 'data-testid': 'day-title', text: `第${weekZh(week.weekNo)}週・${d.weekday}　${md(d.date)}` }),
+    el('span', { class: 'hc-label', text: which === 'today' ? enOr('今日晨興聖言', 'Today’s Morning Revival') : byLang(WEEK_ZH, WEEK_EN) }),
+    el('h1', { 'data-testid': 'day-title', text: settings.lang === 'en' ? `Week ${week.weekNo} · ${DAY_FULL_EN[d.day]}  ${md(d.date)}` : `第${weekZh(week.weekNo)}週・${d.weekday}　${md(d.date)}` }),
     settings.lang !== 'en' ? el('p', { class: 'msg-zh', text: week.message?.title || week.sheetTitle || '' }) : '',
     settings.lang !== 'zh' && week.englishTitle ? el('p', { class: 'msg-en', lang: 'en', text: `Week ${week.weekNo}: ${week.englishTitle}` }) : '');
   const notes = staleNotes(week);
@@ -414,21 +450,21 @@ async function day(which, active) {
   const zsec = (k) => d.zh?.sections.find(s => s.key === k);
   const esec = (title) => d.en?.sections.find(s => s.title === title);
   const zhOrMissing = (k, label) => zsec(k) ? zhItems(zsec(k).items, k === 'outline') : missing(`${label}暫缺${d.zh ? '' : srcErr(week, 'notion')}`);
-  const enOrMissing = (s) => s ? enParas(s.paras) : missing(`暫缺${d.en ? '（本日英文沒有這一段）' : srcErr(week, 'english')}`);
+  const enOrMissing = (s) => s ? enParas(s.paras) : missing(enOr(`暫缺${d.en ? '（本日英文沒有這一段）' : srcErr(week, 'english')}`, `Unavailable${d.en ? ' (not included in today’s English text)' : srcErr(week, 'english')}`));
 
   const blocks = [
     prayerBlock(d.prayer, week),
     block('outline', '綱目', 'Outline', zhOrMissing('outline', '綱目'),
-      d.enOutline?.length ? enOutlineLines(d.enOutline) : missing(`暫缺${week.sources.outlineEn?.ok ? '：英文綱目對不上今天的中文綱目' : srcErr(week, 'outlineEn')}`)),
+      d.enOutline?.length ? enOutlineLines(d.enOutline) : missing(enOr(`暫缺${week.sources.outlineEn?.ok ? '：英文綱目對不上今天的中文綱目' : srcErr(week, 'outlineEn')}`, `Unavailable${week.sources.outlineEn?.ok ? ': no matching English outline point for today' : srcErr(week, 'outlineEn')}`))),
     block('feed', '晨興餵養', 'Morning Nourishment', zhOrMissing('feed', '晨興餵養'), enOrMissing(esec('Morning Nourishment'))),
     block('reading', '信息選讀', "Today's Reading", zhOrMissing('reading', '信息選讀'), enOrMissing(esec("Today's Reading"))),
   ];
   const prev = d.day > 1 ? `#/day/${d.day - 1}` : '#/';
   const next = d.day < 6 ? `#/day/${d.day + 1}` : '#/outline';
-  const nav = el('nav', { class: 'daynav', 'aria-label': '本週其他天' },
-    el('a', { href: prev, class: 'press', 'aria-disabled': String(d.day <= 1) }, '‹ 前一天'),
-    el('a', { href: '#/', class: 'press' }, WEEK_ZH),
-    el('a', { href: next, class: 'press' }, d.day < 6 ? '後一天 ›' : '主日綱要 ›'));
+  const nav = el('nav', { class: 'daynav', 'aria-label': enOr('本週其他天', 'Other days this week') },
+    el('a', { href: prev, class: 'press', 'aria-disabled': String(d.day <= 1) }, enOr('‹ 前一天', '‹ Prev')),
+    el('a', { href: '#/', class: 'press' }, enOr(WEEK_ZH, 'This week')),
+    el('a', { href: next, class: 'press' }, d.day < 6 ? enOr('後一天 ›', 'Next ›') : enOr('主日綱要 ›', 'Outline ›')));
   pageCtx = readCtx(`day:${d.date}`, week, `第${weekZh(week.weekNo)}週・${d.weekday}　${md(d.date)}`, `#/day/${d.day}`);
   show(head, ...notes, langSeg(), blocks, nav);
 }
@@ -440,30 +476,31 @@ function readCtx(key, week, title, href) {
 
 /** 語言切換（中文／English／中英），存成設定後重畫 */
 function langSeg() {
-  return el('div', { class: 'seg', role: 'group', 'aria-label': '顯示語言', id: 'lang-seg' },
+  return el('div', { class: 'seg', role: 'group', 'aria-label': enOr('顯示語言', 'Display language'), id: 'lang-seg' },
     LANGS.map(([v, label]) => el('button', { type: 'button', 'data-v': v, 'aria-pressed': String(settings.lang === v), onclick: () => { saveSetting('lang', v); redraw(); } }, label)));
 }
 
 // ---------- 主日／本週完整綱要 ----------
 async function outline(active) {
   chrome('outline');
-  loading('載入本週完整綱要…');
+  loading(enOr('載入本週完整綱要…', 'Loading full outline…'));
   const j = await api('outline');
   if (active()) outlineView(j, false);
 }
 function outlineView(j, sundayToday) {
   const { week, outline: ol } = j;
-  document.title = Z(`本週完整綱要｜中英晨興聖言 TODAY`);
+  document.title = Z(enOr('本週完整綱要｜中英晨興聖言 TODAY', 'Full Outline｜Morning Revival TODAY'));
   const head = el('header', { class: 'day-head' },
-    el('span', { class: 'hc-label', text: sundayToday ? '今日晨興聖言・主日' : '本週完整綱要' }),
-    el('h1', { 'data-testid': 'day-title', text: `第${weekZh(week.weekNo)}週・${sundayToday ? '主日　' + md(j.today.date) : '完整綱要'}` }),
+    el('span', { class: 'hc-label', text: sundayToday ? enOr('今日晨興聖言・主日', 'Today’s Morning Revival · Lord’s Day') : enOr('本週完整綱要', 'Full Outline') }),
+    el('h1', { 'data-testid': 'day-title', text: settings.lang === 'en' ? `Week ${week.weekNo} · ${sundayToday ? `Lord’s Day  ${md(j.today.date)}` : 'Full Outline'}` : `第${weekZh(week.weekNo)}週・${sundayToday ? '主日　' + md(j.today.date) : '完整綱要'}` }),
     settings.lang !== 'en' ? el('p', { class: 'msg-zh', text: week.message?.title || '' }) : '',
     settings.lang !== 'zh' && week.englishTitle ? el('p', { class: 'msg-en', lang: 'en', text: `Week ${week.weekNo}: ${week.englishTitle}` }) : '');
-  const notes = sundayToday ? [el('p', { class: 'notice', 'data-testid': 'sunday-note', text: '今天是主日：顯示本週完整綱要（週一～週六每天的晨興聖言可從下方或首頁點進去）；明天（週一）起進入下一週。' })] : [];
+  const notes = sundayToday ? [el('p', { class: 'notice', 'data-testid': 'sunday-note', text: enOr('今天是主日：顯示本週完整綱要（週一～週六每天的晨興聖言可從下方或首頁點進去）；明天（週一）起進入下一週。',
+    'Today is the Lord’s Day: showing this week’s full outline (open Monday–Saturday below or from Home). Next week begins tomorrow (Monday).') })] : [];
   notes.push(...staleNotes(week));
   const zh = ol?.zh ? zhItems(ol.zh.items, true) : missing(`中文綱目暫缺${srcErr(week, 'notion')}`);
   const en = ol?.en ? [ol.en.scripture ? el('p', { class: 'ref', text: `Scripture Reading: ${ol.en.scripture}` }) : '', enOutlineLines(ol.en.items.map(x => x.text))]
-    : missing(`暫缺${srcErr(week, 'outlineEn')}`);
+    : missing(enOr(`暫缺${srcErr(week, 'outlineEn')}`, `Unavailable${srcErr(week, 'outlineEn')}`));
   const blocks = [block('full-outline', '本週完整綱要', 'Full Outline', zh, en)];
   if (j.prayers) {
     blocks.push(block('week-pray', '本週禱背', 'Pray-reading, reciting (this week)',
@@ -471,9 +508,9 @@ function outlineView(j, sundayToday) {
         x.prayer ? [el('span', { class: 'p-ref', text: `${x.prayer.outlineRef}｜${x.prayer.verseRef}` }), el('strong', { class: 'p-text', text: x.prayer.verse || x.prayer.outline })] : missing('暫缺'))),
       j.prayers.map(x => el('div', { class: 'wp', lang: 'en' }, el('a', { href: `#/day/${x.day}`, class: 'wp-day', text: `${DAY_EN[x.day]} ${md(x.date)}` }),
         x.prayer?.verseEn ? [el('span', { class: 'p-ref', text: x.prayer.verseEn.ref }), x.prayer.verseEn.verses.map(v => el('strong', { class: 'p-text pray-verse-en', text: v.text }))]
-          : [missing('暫缺'), rcvAnchor(x.prayer?.verseRef)]))));
+          : [missing(enOr('暫缺', 'Unavailable')), rcvAnchor(x.prayer?.verseRef)]))));
   }
-  const nav = el('nav', { class: 'daynav', 'aria-label': '本週每一天' }, [1, 2, 3, 4, 5, 6].map(n => el('a', { href: `#/day/${n}`, class: 'press' }, '一二三四五六'[n - 1])));
+  const nav = el('nav', { class: 'daynav', 'aria-label': enOr('本週每一天', 'Days of this week') }, [1, 2, 3, 4, 5, 6].map(n => el('a', { href: `#/day/${n}`, class: 'press' }, settings.lang === 'en' ? DAY_EN[n] : '一二三四五六'[n - 1])));
   pageCtx = readCtx(`outline:${week.weekStart}`, week, `第${weekZh(week.weekNo)}週・${sundayToday ? '主日' : ''}完整綱要`, '#/outline');
   show(head, ...notes, langSeg(), blocks, nav);
 }
@@ -481,17 +518,18 @@ function outlineView(j, sundayToday) {
 // ---------- 設定 ----------
 function settingsView() {
   chrome('settings');
-  document.title = Z('設定｜中英晨興聖言 TODAY');
+  document.title = Z(enOr('設定｜中英晨興聖言 TODAY', 'Settings｜Morning Revival TODAY'));
   const seg = (key, opts, label, cls) => el('div', { class: `seg ${cls}`, role: 'group', 'aria-label': label },
     opts.map(([v, t, en]) => el('button', { type: 'button', raw: key === 'script', 'data-v': v, 'aria-pressed': String(settings[key] === v), onclick: async () => { saveSetting(key, v); applyTheme(); await ensureScript(); route(); } },
       key === 'theme' ? [el('i', { class: 'sw', 'aria-hidden': 'true' }), settings.lang === 'en' ? en : t] : t)));
   show(
-    el('header', { class: 'day-head' }, el('h1', { text: '設定' })),
+    el('header', { class: 'day-head' }, el('h1', { text: enOr('設定', 'Settings') })),
     el('section', { class: 'hcard set-card' },
-      el('h2', { text: '顯示語言' }), el('p', { class: 'set-hint', text: '中文、English 或中英對照；各區塊（綱目、晨興餵養、信息選讀、禱背）中英一一對應，來源沒有英文的會標明。' }),
-      seg('lang', LANGS, '顯示語言', 'lang-set'),
-      el('h2', { text: '繁體／簡體' }), el('p', { class: 'set-hint', text: '選簡體時，整個介面與內容都用簡體字顯示。' }),
-      seg('script', SCRIPTS, '繁體或簡體', 'zh-set'),
+      el('h2', { text: enOr('顯示語言', 'Display language') }), el('p', { class: 'set-hint', text: enOr('中文、English 或中英對照；各區塊（綱目、晨興餵養、信息選讀、禱背）中英一一對應，來源沒有英文的會標明。',
+        'Chinese, English, or bilingual. Each section (Outline, Morning Nourishment, Today’s Reading, and Pray-reading & Reciting) pairs Chinese and English.') }),
+      seg('lang', LANGS, enOr('顯示語言', 'Display language'), 'lang-set'),
+      el('h2', { text: enOr('繁體／簡體', 'Chinese script') }), el('p', { class: 'set-hint', text: enOr('選簡體時，整個介面與內容都用簡體字顯示。', 'Display Chinese text in Traditional (繁體) or Simplified (简体) characters.') }),
+      seg('script', SCRIPTS, enOr('繁體或簡體', 'Traditional or Simplified Chinese'), 'zh-set'),
       el('h2', { text: enOr('版面配色', 'Colour theme') }),
       el('p', { class: 'set-hint', text: enOr('預設暖白（與原文對照聖經相同，不隨手機深色模式變黑）；也可改白天、護眼（淡綠）或黑夜。',
         'Warm by default (same as the Interlinear Bible; it does not turn dark with your phone). Or pick Day, Eye-care (soft green) or Night.') }),
@@ -500,11 +538,11 @@ function settingsView() {
       el('p', { class: 'set-hint', text: enOr('閱讀頁右下角的筆：畫重點（多種顏色、筆觸）、橡皮擦、截圖存相簿。畫過的重點與註記只存在這個裝置，可在筆記本匯出備份。',
         'The pen at the bottom right of reading pages: highlight in colours and strokes, erase, and save clean images to Photos. Highlights stay on this device; export a backup from the notebook.') }),
       el('a', { href: '#/notes', class: 'btn press', 'data-testid': 'settings-notes' }, enOr('打開筆記本', 'Open notebook')),
-      el('h2', { text: '使用教學' }),
-      el('button', { type: 'button', class: 'btn press', id: 'tour-replay', onclick: () => { location.hash = '#/'; setTimeout(() => replayTour(), 50); } }, '重新觀看使用教學'),
+      el('h2', { text: enOr('使用教學', 'Walkthrough') }),
+      el('button', { type: 'button', class: 'btn press', id: 'tour-replay', onclick: () => { location.hash = '#/'; setTimeout(() => replayTour(), 50); } }, enOr('重新觀看使用教學', 'Replay walkthrough')),
       el('h2', { id: 'install-set', raw: true, text: installText('menu').title }), installBody(),
-      el('h2', { text: '其他' }),
-      el('p', {}, el('a', { href: BIBLE_URL, target: '_blank', rel: 'noopener noreferrer', 'aria-label': '原文對照聖經（另開新分頁）' }, '原文對照聖經', icon('ext', 'ext-ic')))));
+      el('h2', { text: enOr('其他', 'More') }),
+      el('p', {}, el('a', { href: BIBLE_URL, target: '_blank', rel: 'noopener noreferrer', 'aria-label': enOr('原文對照聖經（另開新分頁）', 'Interlinear Bible (opens in a new tab)') }, enOr('原文對照聖經', 'Interlinear Bible'), icon('ext', 'ext-ic')))));
 }
 
 function applyTheme() { document.documentElement.dataset.theme = settings.theme; }
@@ -512,7 +550,7 @@ function applyTheme() { document.documentElement.dataset.theme = settings.theme;
 // ---------- 筆記本（js/notes.js） ----------
 function notesView() {
   chrome('notes');
-  document.title = Z('筆記本｜中英晨興聖言 TODAY');
+  document.title = Z(enOr('筆記本｜中英晨興聖言 TODAY', 'Notebook｜Morning Revival TODAY'));
   const rerender = () => { quiet = true; show(notebook(rerender)); quiet = false; };
   show(notebook(rerender));
 }
@@ -544,7 +582,7 @@ export async function route() {
   finally { reuse = false; }
 }
 applyTheme();
-initTour({ Z, el, wb });
+initTour({ Z, el, wb, settings });
 initNotes({ el, Z, wb, settings, $app, lex: lexNow, locale: localeNow });
 idle(() => pruneLocal());
 addEventListener('hashchange', route);

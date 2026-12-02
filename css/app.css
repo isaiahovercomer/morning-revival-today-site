@@ -55,13 +55,30 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 
 /* ===== top bar（原文聖經 chrome 色） ===== */
 .topbar {
-  position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 10px;
-  height: calc(46px + env(safe-area-inset-top, 0px)); padding: env(safe-area-inset-top, 0px) 14px 0;
-  background: var(--chrome); color: var(--chrome-fg); font: 600 15px var(--ui); letter-spacing: .06em;
+  position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 6px;
+  min-height: calc(46px + env(safe-area-inset-top, 0px)); padding: env(safe-area-inset-top, 0px) 10px 0;
+  background: var(--chrome); color: var(--chrome-fg); font: 600 15px var(--ui); letter-spacing: .04em;
 }
-.topbar-back { color: var(--chrome-accent); text-decoration: none; font-weight: 500; }
-.topbar-title { flex: 1; text-align: center; margin-right: 40px; }
-.topbar-back[hidden] + .topbar-title { margin-right: 0; }
+.topbar-back {
+  flex: none; min-height: 44px; padding: 0 4px; display: inline-flex; align-items: center;
+  color: var(--chrome-accent); text-decoration: none; font-weight: 500; white-space: nowrap;
+}
+.topbar-title { flex: 1; min-width: 0; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topbar-lang {
+  flex: none; min-width: 44px; min-height: 44px; padding: 0 10px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 10px; font: 600 13px/1 var(--ui); letter-spacing: .02em;
+  color: var(--chrome-fg); background: rgba(247, 241, 228, .12);
+  border: 1px solid rgba(217, 164, 102, .45); white-space: nowrap;
+}
+.topbar-lang:focus-visible { outline: 3px solid var(--chrome-accent); outline-offset: -3px; }
+:root[lang="en"] body,
+:root[lang="en"] .home-head h1,
+:root[lang="en"] .today-btn .tb-main,
+:root[lang="en"] .day-head h1,
+:root[lang="en"] .blk-head h2,
+:root[lang="en"] .week-card h2,
+:root[lang="en"] .daylist .d-name { font-family: var(--serif); letter-spacing: .01em; }
 
 main { max-width: 640px; margin: 0 auto; padding: 0 16px 24px; }
 body { padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px)); }
@@ -110,7 +127,7 @@ body { padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px)); }
 .daylist { list-style: none; margin: 0; padding: 0; }
 .daylist li + li { border-top: .5px solid var(--line); }
 .daylist a { display: flex; align-items: baseline; gap: 12px; padding: 12px 2px; color: var(--fg); text-decoration: none; }
-.daylist .d-name { flex: none; width: 3.2em; font: 600 16px var(--serif-zh); }
+.daylist .d-name { flex: none; min-width: 3.2em; white-space: nowrap; font: 600 16px var(--serif-zh); }
 .daylist .d-date { flex: none; width: 3.2em; font: 13px var(--ui); color: var(--muted); }
 .daylist .d-ref { flex: 1; min-width: 0; font: 13px/1.5 var(--ui); color: var(--fg2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .daylist .d-go { flex: none; color: var(--accent); }

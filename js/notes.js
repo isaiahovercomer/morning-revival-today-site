@@ -7,7 +7,7 @@
 //   復原／重做、儲存、筆記本（#/notes：所有標記與註記、匯出／匯入備份）。
 // 工具列關著時：長按選字後下方出現「畫重點／截圖／複製」；點已畫的重點可換色、加註記、複製、刪除。
 // 資料只存在這個裝置（localStorage mrt.notes.v1），不上傳。段落位置＝區塊＋語言＋第幾段（data-hk），另存原文核對。
-import { COLORS, STYLES, ALPHAS, DEFAULT_ALPHA, add, cut, hitAt, withQuotes, snap, sanitizeStore, flatten, countAll, rgbOf, newId } from './hlcore.js';
+import { COLORS, STYLES, ALPHAS, DEFAULT_ALPHA, add, mergeImportedHighlights, cut, hitAt, withQuotes, snap, sanitizeStore, flatten, countAll, rgbOf, newId } from './hlcore.js';
 import { icon } from './icons.js';
 import { renderShot, shareImage } from './shot.js';
 import { taipeiDate } from './store.js';
@@ -153,8 +153,9 @@ function commit() {
     pg.at = Date.now();
     if (!Object.keys(pg.p).length) delete store.pages[page.key];
   }
-  persist();
+  const saved = persist();
   refresh();
+  return saved;
 }
 /** segs：[{ p, s, e }]（各段落的範圍）；kind：add／erase */
 function apply(segs, kind) {
@@ -354,7 +355,7 @@ function openBar(open) {
 }
 function refresh() { if (tool.open) renderBar(); }
 function saveNow() {
-  if (page) commit(); else persist();
+  if (!(page ? commit() : persist())) return;
   const pg = page && store.pages[page.key];
   toast(tr(`已儲存在這個裝置：本頁 ${pg ? flatten(pg).length : 0} 處、全部 ${countAll(store)} 處標記（筆記本可看全部、匯出備份）。`,
     `Saved on this device: ${pg ? flatten(pg).length : 0} here, ${countAll(store)} in all.`));
@@ -414,9 +415,9 @@ function showSheet(list, withHl) {
       el('div', { class: 'hl-shot-wrap' }, img),
       el('p', { class: 'hl-hint', text: tr('iPhone：按「存到相簿」後選「儲存影像」，或長按圖片 › 加入照片。Android：選「相簿／相片」或「儲存到裝置」。', 'iPhone: tap Save to Photos, then “Save Image” (or long-press the picture). Android: pick Photos/Gallery or Save.') }),
       el('div', { class: 'hl-sheet-btns' },
-        el('button', { type: 'button', class: 'btn press', 'data-testid': 'hl-share', onclick: async () => { const r = await shareImage(file); if (r === 'downloaded') toast(tr('已下載圖片（在「下載」或相簿裡）。', 'Image downloaded.')); } }, icon('share', 'hl-ic'), tr('存到相簿', 'Save to Photos')),
+        el('button', { type: 'button', class: 'hl-tx press', 'data-testid': 'hl-sheet-close', onclick: () => { s.hidden = true; } }, tr('關閉', 'Close')),
         el('button', { type: 'button', class: 'hl-tx press', onclick: () => shareImage(file, true) }, tr('下載', 'Download')),
-        el('button', { type: 'button', class: 'hl-tx press', 'data-testid': 'hl-sheet-close', onclick: () => { s.hidden = true; } }, tr('關閉', 'Close')))));
+        el('button', { type: 'button', class: 'btn press', 'data-testid': 'hl-share', onclick: async () => { const r = await shareImage(file); if (r === 'downloaded') toast(tr('已下載圖片（在「下載」或相簿裏）。', 'Image downloaded.')); } }, icon('share', 'hl-ic'), tr('存到相簿', 'Save to Photos')))));
     C.wb(s);
   }).catch((err) => {
     s.replaceChildren(el('div', { class: 'hl-sheet-in' }, el('p', { class: 'error', text: tr(`產生圖片失敗：${err.message}`, `Could not make the image: ${err.message}`) }),
@@ -476,7 +477,7 @@ function showPop(m) {
     el('div', { class: 'hl-row hl-pop-btns' },
       btn('', 'note', h.n ? tr('改註記', 'Edit note') : tr('加註記', 'Add note'), () => { hidePop(); noteEditor(h.n || '', (v) => edit(x => ({ ...x, n: v || undefined }))); }, { 'data-testid': 'hl-pop-note' }),
       btn('', 'copy', tr('複製', 'Copy'), () => { copyText(cite(p.textContent.slice(h.s, h.e), p)); hidePop(); }),
-      btn('', 'trash', tr('刪除', 'Delete'), () => { apply([{ p, s: h.s, e: h.e }], 'erase'); hidePop(); }, { 'data-testid': 'hl-pop-del' })));
+      btn('hl-danger', 'trash', tr('刪除', 'Delete'), () => { apply([{ p, s: h.s, e: h.e }], 'erase'); hidePop(); }, { 'data-testid': 'hl-pop-del' })));
   ui.pop.hidden = false;
   C.wb(ui.pop);
   const r = m.getBoundingClientRect(), ph = ui.pop.offsetHeight, vw = innerWidth;
@@ -493,8 +494,8 @@ function noteEditor(value, done) {
   ui.sheet.replaceChildren(el('div', { class: 'hl-sheet-in', role: 'dialog', 'aria-label': tr('註記', 'Note') },
     el('div', { class: 'hl-sheet-head' }, el('h2', { text: tr('註記', 'Note') })), ta,
     el('div', { class: 'hl-sheet-btns' },
-      el('button', { type: 'button', class: 'btn press', 'data-testid': 'hl-note-save', onclick: () => { done(ta.value.trim()); close(); } }, tr('儲存', 'Save')),
-      el('button', { type: 'button', class: 'hl-tx press', onclick: close }, tr('取消', 'Cancel')))));
+      el('button', { type: 'button', class: 'hl-tx press', onclick: close }, tr('取消', 'Cancel')),
+      el('button', { type: 'button', class: 'btn press', 'data-testid': 'hl-note-save', onclick: () => { done(ta.value.trim()); close(); } }, tr('儲存', 'Save')))));
   ui.sheet.hidden = false;
   C.wb(ui.sheet);
   ta.focus();
@@ -579,7 +580,7 @@ export function notebook(rerender) {
   const fileIn = el('input', { type: 'file', accept: 'application/json,.json', class: 'hl-offscreen', 'data-testid': 'nb-import-file', onchange: (e) => importFile(e.target.files?.[0], rerender) });
   const head = el('header', { class: 'day-head' }, el('span', { class: 'hc-label', text: tr('畫重點・註記', 'Highlights & notes') }), el('h1', { text: tr('筆記本', 'Notebook') }));
   const tools = el('section', { class: 'hcard nb-tools' },
-    el('p', { class: 'set-hint', 'data-testid': 'nb-total', text: tr(`共 ${total} 處標記、${pages.length} 頁。只存在這個裝置（這個瀏覽器）裡，不會上傳；換手機或清除瀏覽資料前請先匯出備份。`,
+    el('p', { class: 'set-hint', 'data-testid': 'nb-total', text: tr(`共 ${total} 處標記、${pages.length} 頁。只存在這個裝置（這個瀏覽器）裏，不會上傳；換手機或清除瀏覽資料前請先匯出備份。`,
       `${total} highlights on ${pages.length} pages, stored only on this device. Export a backup before switching phones or clearing browser data.`) }),
     el('div', { class: 'nb-btns' },
       el('button', { type: 'button', class: 'btn press', 'data-testid': 'nb-export', disabled: !total, onclick: exportFile }, icon('save', 'hl-ic'), tr('匯出備份', 'Export backup')),
@@ -597,11 +598,11 @@ export function notebook(rerender) {
         el('div', { class: 'nb-act' },
           live ? el('a', { href: pg.meta.href, class: 'press', onclick: () => { pendingJump = { page: key, hk }; } }, tr('前往', 'Open')) : '',
           el('button', { type: 'button', class: 'press', onclick: () => copyText(`${h.q}${h.n ? `\n（註記：${h.n}）` : ''}\n—— ${[pg.meta.title, pg.meta.sub].filter(Boolean).join('　')}（${pg.lb?.[hk] || ''}）`) }, tr('複製', 'Copy')),
-          el('button', { type: 'button', class: 'press', onclick: () => { pg.p[hk] = pg.p[hk].filter(x => x.id !== h.id); if (!pg.p[hk].length) delete pg.p[hk]; if (!Object.keys(pg.p).length) delete store.pages[key]; persist(); rerender(); } }, tr('刪除', 'Delete')))))),
+          el('button', { type: 'button', class: 'press hl-danger', onclick: () => { pg.p[hk] = pg.p[hk].filter(x => x.id !== h.id); if (!pg.p[hk].length) delete pg.p[hk]; if (!Object.keys(pg.p).length) delete store.pages[key]; persist(); rerender(); } }, tr('刪除', 'Delete')))))),
       el('div', { class: 'nb-foot' },
         el('button', { type: 'button', class: 'hl-tx press', onclick: () => copyText(pageText(pg)) }, icon('copy', 'hl-ic'), tr('複製本頁', 'Copy page')),
-        el('button', { type: 'button', class: 'hl-tx press', onclick: () => { if (confirm(C.Z(tr('刪除這一頁的所有標記與註記？', 'Delete all highlights on this page?')))) { delete store.pages[key]; persist(); rerender(); } } }, icon('trash', 'hl-ic'), tr('刪除本頁', 'Delete page')),
-        live ? el('a', { href: pg.meta.href, class: 'hl-tx press' }, tr('打開這一頁 ›', 'Open page ›')) : el('span', { class: 'nb-old', text: tr('（已不是本週，原頁面打不開；重點原文都留在這裡）', '(Not this week: the page can’t be reopened; the text is kept here.)') })));
+        el('button', { type: 'button', class: 'hl-tx press hl-danger', onclick: () => { if (confirm(C.Z(tr('刪除這一頁的所有標記與註記？', 'Delete all highlights on this page?')))) { delete store.pages[key]; persist(); rerender(); } } }, icon('trash', 'hl-ic'), tr('刪除本頁', 'Delete page')),
+        live ? el('a', { href: pg.meta.href, class: 'hl-tx press' }, tr('打開這一頁 ›', 'Open page ›')) : el('span', { class: 'nb-old', text: tr('（已不是本週，原頁面打不開；重點原文都留在這裏）', '(Not this week: the page can’t be reopened; the text is kept here.)') })));
   });
   return [head, tools, ...(cards.length ? cards : [el('p', { class: 'missing center', text: tr('還沒有畫重點。在每日頁按右下角的筆，就可以開始畫。', 'No highlights yet. Tap the pen at the bottom right of a reading page.') })])];
 }
@@ -626,20 +627,21 @@ async function importFile(f, rerender) {
   if (!f) return;
   try {
     const inc = sanitizeStore(JSON.parse(await f.text()));
-    let n = 0;
+    let n = 0, conflicts = 0;
     for (const [k, pg] of Object.entries(inc.pages)) {
       const cur = store.pages[k];
-      if (!cur) { store.pages[k] = pg; n += flatten(pg).length; continue; }
+      if (!cur) { store.pages[k] = { ...pg, p: {} }; }
+      const target = store.pages[k];
       for (const [hk, list] of Object.entries(pg.p)) {
-        const ids = new Set((cur.p[hk] || []).map(h => h.id));
-        let merged = cur.p[hk] || [];
-        for (const h of list) if (!ids.has(h.id)) { merged = add(merged, h); n++; }
-        cur.p[hk] = merged; cur.L[hk] ??= pg.L[hk]; cur.lb[hk] ??= pg.lb[hk];
+        const merged = mergeImportedHighlights(target.p[hk] || [], list);
+        n += merged.imported; conflicts += merged.conflicts;
+        target.p[hk] = merged.list; target.L[hk] ??= pg.L[hk]; target.lb[hk] ??= pg.lb[hk];
       }
-      cur.o = [...new Set([...cur.o, ...pg.o])];
+      target.o = [...new Set([...target.o, ...pg.o])];
     }
-    persist();
-    toast(tr(`已匯入 ${n} 處標記。`, `Imported ${n} highlights.`));
+    const saved = persist();
+    if (saved) toast(tr(`已匯入 ${n} 處標記。`, `Imported ${n} highlights.`));
+    if (conflicts) alert(tr(`${conflicts} 處衝突未匯入，現有標記與註記已保留。請保留備份檔以便處理。`, `${conflicts} conflicts were skipped. Existing highlights and notes were preserved. Keep the backup file.`));
     rerender();
   } catch (e) { toast(tr(`匯入失敗：不是本 App 的備份檔（${e.message}）`, `Import failed: ${e.message}`)); }
 }

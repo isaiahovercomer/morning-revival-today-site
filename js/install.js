@@ -33,7 +33,7 @@ const C = {
     en: 'On iPhone/iPad, install from Safari with Share › Add to Home Screen:',
   },
   iosSteps: {
-    tw: ['用 Safari 開啟這個網頁。', '點「分享」按鈕：方框加向上箭頭；新版 iOS 在右下角「⋯」裡。', '往下捲，點「加入主畫面」。', '點右上角「加入」，主畫面就會出現「晨興TODAY」圖示。'],
+    tw: ['用 Safari 開啟這個網頁。', '點「分享」按鈕：方框加向上箭頭；新版 iOS 在右下角「⋯」裏。', '往下捲，點「加入主畫面」。', '點右上角「加入」，主畫面就會出現「晨興TODAY」圖示。'],
     cn: ['用 Safari 打开这个网页。', '点「共享」按钮：方框加向上箭头；新版 iOS 在右下角「⋯」里。', '往下滑，点「添加到主屏幕」。', '点右上角「添加」，主屏幕就会出现「晨興TODAY」图标。'],
     en: ['Open this page in Safari.', 'Tap the Share button — a square with an up arrow; on newer iOS it is under “⋯” at the bottom right.', 'Scroll down and tap “Add to Home Screen”.', 'Tap “Add” at the top right — the 晨興TODAY icon appears on your Home Screen.'],
   },

@@ -6,12 +6,16 @@ const DB_NAME = 'mrt', STORE = 'api', KEEP_MS = 8 * 864e5;
 export const taipeiDate = (now = Date.now()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
 
 /** 這份回應現在還能直接拿來顯示嗎（同一天／同一週、不是暫用快取） */
-export function isFresh(route, data, now = Date.now()) {
-  if (!data || typeof data !== 'object' || data.error || data.week?.stale) return false;
+export function isCurrent(route, data, now = Date.now()) {
+  if (!data || typeof data !== 'object' || data.error) return false;
   const d = taipeiDate(now);
-  if (route === 'today' || route === 'week') return data.today?.date === d;
   const w = data.week;
-  return !!(w?.weekStart && w?.weekEnd) && w.weekStart <= d && d <= w.weekEnd;
+  const inWeek = !!(w?.weekStart && w?.weekEnd) && w.weekStart <= d && d <= w.weekEnd;
+  return inWeek && (route !== 'today' && route !== 'week' || data.today?.date === d);
+}
+
+export function isFresh(route, data, now = Date.now()) {
+  return isCurrent(route, data, now) && !data.week?.stale && !Object.values(data.week?.sources || {}).some(s => s.stale);
 }
 
 /** 比較兩份回應的內容（忽略代理抓取時間） */

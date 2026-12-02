@@ -53,6 +53,20 @@ export function add(list, h) {
   return clean(merged);
 }
 
+/** 匯入只加入不衝突的標記，保留目前裝置資料。 */
+export function mergeImportedHighlights(current, incoming) {
+  const list = [...current];
+  let imported = 0, conflicts = 0;
+  for (const h of incoming) {
+    const sameId = list.find(x => x.id === h.id);
+    if (sameId && JSON.stringify(sameId) === JSON.stringify(h)) continue;
+    if (sameId || list.some(x => x.s < h.e && h.s < x.e)) { conflicts++; continue; }
+    list.push(h); imported++;
+  }
+  list.sort((a, b) => a.s - b.s);
+  return { list, imported, conflicts };
+}
+
 /** 位置 off 所在的重點（沒有就 null） */
 export const hitAt = (list, off) => (list || []).find(h => h.s <= off && off < h.e) || null;
 

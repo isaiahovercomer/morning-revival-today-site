@@ -1,6 +1,6 @@
 // Service worker：殼（HTML／CSS／JS／圖示）版本化預先快取；資料（本機 api/* 或 Apps Script 代理）network-first，
 // 離線時用最後一次成功的回應（只存在使用者自己的裝置）。「先顯示本地、背景更新」在 app 層（js/store.js，IndexedDB，換日／換週失效）。改了任何殼檔就要把 VERSION 加一（舊殼快取在 activate 時刪掉）。
-const VERSION = '3.1.1';
+const VERSION = '3.1.6';
 const SHELL_CACHE = `mrt-shell-${VERSION}`;
 const DATA_CACHE = 'mrt-data-v1';
 
@@ -13,8 +13,20 @@ const SHELL_URLS = new Set(SHELL.map(p => new URL(p, self.registration.scope).hr
 const API_BASE = new URL('api/', self.registration.scope).href;
 const isProxy = (url) => url.hostname === 'script.google.com' && /\/macros\/s\/[\w-]+\/exec$/.test(url.pathname);
 
+// Cloudflare Pages 會把 /index.html 轉址到 /（redirected 回應不能拿來回應頁面導覽），
+// 所以預先快取時把轉址過的回應重新包成一般回應。GitHub Pages 不轉址，不受影響。
+async function precache(cache, paths) {
+  await Promise.all(paths.map(async (p) => {
+    const req = new Request(p, { cache: 'reload' });
+    const res = await fetch(req);
+    if (!res.ok) throw new Error('precache failed: ' + p + ' ' + res.status);
+    const body = res.redirected ? new Response(await res.blob(), { status: 200, statusText: 'OK', headers: res.headers }) : res;
+    await cache.put(req, body);
+  }));
+}
+
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(SHELL_CACHE).then(c => c.addAll(SHELL.map(p => new Request(p, { cache: 'reload' })))).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(SHELL_CACHE).then(c => precache(c, SHELL)).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {

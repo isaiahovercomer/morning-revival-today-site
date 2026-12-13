@@ -175,7 +175,7 @@ function fail(e) {
 
 // ---------- 版面：上方標題、頁尾、底部選單 ----------
 const FOOT = '晨興聖言屬出版內容：本站不存放全文，於瀏覽時經代理即時取得，僅供個人追求。'; // 與 index.html 靜態頁尾同字
-const SITE_VERSION = 'v3.1.9（2026/12/13）'; // 頁尾版本號；改版時與 sw.js 的 VERSION 一起改
+const SITE_VERSION = '中英晨興聖言 v3.2.0（2026/12/13）'; // 頁尾版本號；改版時與 sw.js 的 VERSION 一起改
 const FOOT_EN = 'The Holy Word for Morning Revival is published content: this site does not store full texts and fetches them live via proxy for personal pursuit only.';
 const $topbarLang = document.getElementById('topbar-lang');
 if ($topbarLang) {
@@ -189,11 +189,11 @@ function chrome(view) {
   $back.textContent = Z(enOr('‹ 首頁', '‹ Home'));
   $back.hidden = view === 'home';
   if ($topbarLang) {
-    $topbarLang.textContent = '中/EN';
+    $topbarLang.textContent = '中 / EN';
     $topbarLang.setAttribute('aria-label', settings.lang === 'en' ? 'Switch to Chinese' : Z('切換為英文（English）'));
     $topbarLang.setAttribute('aria-pressed', String(settings.lang === 'en'));
   }
-  document.getElementById('foot').replaceChildren(el('p', { text: enOr(FOOT, FOOT_EN) }), el('p', { text: SITE_VERSION }));
+  document.getElementById('foot').replaceChildren(el('p', { text: enOr(FOOT, FOOT_EN) }), el('p', {}, SITE_VERSION, ' · ', el('a', { href: 'https://isaiah-hub.pages.dev/', style: 'color:inherit;text-decoration:underline' }, '網頁總覽')));
   // 圖示是自繪 inline SVG（js/icons.js，aria-hidden）；可見文字標籤照舊
   const tab = (key, href, label) => el('a', { href, class: `tab press${view === key ? ' on' : ''}`, 'data-tab': key, ...(view === key ? { 'aria-current': 'page' } : {}) },
     icon(key, 'tab-ic'), el('span', { class: 'tab-t', text: label }));
